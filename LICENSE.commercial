@@ -1,0 +1,39 @@
+Commercial License for Onshape AI Agent
+
+Copyright (c) 2026 Onshape AI Agent Contributors
+
+TERMS
+
+1. Open Source Tier
+   The source code of the Onshape AI Agent MCP server is available under the
+   MIT License for self-hosted, non-commercial, and individual use. You may
+   clone, modify, and run the server locally via stdio transport without
+   restriction.
+
+2. Commercial Use
+   Any revenue-generating use of the hosted SSE endpoint, cloud deployment,
+   or white-label distribution requires a valid Commercial License or active
+   subscription through Stripe.
+
+   "Commercial use" includes but is not limited to:
+   - Operating a hosted MCP-as-a-Service endpoint for paying customers
+   - Embedding the server in a commercial SaaS product
+   - Offering managed or on-premise deployments to enterprise clients
+   - Reselling API access or tool-call quotas
+
+3. Subscription Tiers
+   - Pro:    $29 USD/month per user   (10,000 tool calls/day)
+   - Team:   $79 USD/month per 5 users (50,000 tool calls/day)
+   - Enterprise: Custom pricing        (Unlimited + SOC 2 + on-premise)
+
+4. Restrictions
+   You may not remove usage metering, rate-limiting, or API-key checks from
+   the hosted SSE server for the purpose of circumventing subscription
+   billing.
+
+5. Contact
+   For enterprise licensing, reseller partnerships, or questions:
+   agent@example.com
+
+THIS COMMERCIAL LICENSE DOES NOT REPLACE THE MIT LICENSE FOR OPEN-SOURCE
+USE. The MIT License continues to govern local self-hosted deployments.

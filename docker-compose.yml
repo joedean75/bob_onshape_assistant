@@ -1,0 +1,40 @@
+version: "3.8"
+
+services:
+  onshape-ai-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: onshape-ai-agent:latest
+    container_name: onshape-ai-agent
+    restart: unless-stopped
+    ports:
+      - "3000:8080"
+    environment:
+      # Onshape credentials (required)
+      - ONSHAPE_ACCESS_KEY=${ONSHAPE_ACCESS_KEY}
+      - ONSHAPE_SECRET_KEY=${ONSHAPE_SECRET_KEY}
+
+      # Stripe billing (required for hosted monetization)
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+      - STRIPE_PRICE_PRO=${STRIPE_PRICE_PRO}
+      - STRIPE_PRICE_TEAM=${STRIPE_PRICE_TEAM}
+      - STRIPE_SUCCESS_URL=${STRIPE_SUCCESS_URL:-http://localhost:3000/success}
+      - STRIPE_CANCEL_URL=${STRIPE_CANCEL_URL:-http://localhost:3000/cancel}
+
+      # Server config
+      - MCP_TRANSPORT=sse
+      - MCP_PORT=8080
+      - OSA_AUTH_DB=/data/auth.db
+
+    volumes:
+      # Persistent volume for auth database
+      - ./data:/data
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

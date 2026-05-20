@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "onshape": {
+      "command": "REPLACE_WITH_ABSOLUTE_PATH_TO_VENV_PYTHON",
+      "args": ["-m", "onshape_mcp.server"],
+      "env": {
+        "ONSHAPE_ACCESS_KEY": "YOUR_ACCESS_KEY_HERE",
+        "ONSHAPE_SECRET_KEY": "YOUR_SECRET_KEY_HERE"
+      }
+    }
+  }
+}

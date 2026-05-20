@@ -1,0 +1,37 @@
+app = 'onshape-ai-agent'
+primary_region = 'iad'
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['app']
+
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '10s'
+    method = 'GET'
+    path = '/health'
+    protocol = 'http'
+    tls_skip_verify = false
+
+[mounts]
+  source = 'onshape_data'
+  destination = '/data'
+
+[env]
+  MCP_TRANSPORT = 'sse'
+  MCP_PORT = '8080'
+  OSA_AUTH_DB = '/data/onshape_ai_agent_auth.db'
+
+# Scale to zero when idle to save costs; wakes on request
+[[vm]]
+  memory = '512mb'
+  cpu_kind = 'shared'
+  cpus = 1

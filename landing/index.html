@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Onshape AI Agent — Adam-Grade CAD Automation</title>
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --card: #11141a;
+      --text: #e6e8ec;
+      --muted: #8b92a8;
+      --accent: #3b82f6;
+      --accent-2: #22c55e;
+      --border: #1f2330;
+    }
+    * { box-sizing: border-box; margin: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    header {
+      padding: 3rem 1.5rem 2rem;
+      text-align: center;
+      max-width: 720px;
+      margin: 0 auto;
+    }
+    header h1 {
+      font-size: 2.5rem;
+      margin-bottom: 0.5rem;
+      letter-spacing: -0.02em;
+    }
+    header p {
+      color: var(--muted);
+      font-size: 1.15rem;
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(59,130,246,0.15);
+      color: var(--accent);
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+      border: 1px solid rgba(59,130,246,0.25);
+    }
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1rem;
+      max-width: 960px;
+      margin: 2rem auto;
+      padding: 0 1.5rem;
+    }
+    .feature {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+    .feature h3 {
+      font-size: 1rem;
+      margin-bottom: 0.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .feature p {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .pricing {
+      max-width: 960px;
+      margin: 3rem auto;
+      padding: 0 1.5rem;
+    }
+    .pricing h2 {
+      text-align: center;
+      margin-bottom: 1.5rem;
+      font-size: 1.75rem;
+    }
+    .tiers {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+    }
+    .tier {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      text-align: center;
+      position: relative;
+    }
+    .tier.popular {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+    .tier .label {
+      position: absolute;
+      top: -10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--accent);
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+    .tier h3 {
+      font-size: 1.1rem;
+      margin-bottom: 0.25rem;
+    }
+    .tier .price {
+      font-size: 2rem;
+      font-weight: 700;
+      margin: 0.5rem 0;
+    }
+    .tier .price span {
+      font-size: 0.9rem;
+      color: var(--muted);
+      font-weight: 400;
+    }
+    .tier ul {
+      list-style: none;
+      padding: 0;
+      margin: 1rem 0;
+      text-align: left;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .tier ul li {
+      padding: 0.35rem 0;
+      padding-left: 1.25rem;
+      position: relative;
+    }
+    .tier ul li::before {
+      content: "✓";
+      position: absolute;
+      left: 0;
+      color: var(--accent-2);
+      font-weight: 700;
+    }
+    .btn {
+      display: inline-block;
+      width: 100%;
+      padding: 0.7rem 1rem;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      cursor: pointer;
+      border: none;
+      text-decoration: none;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: #2563eb; }
+    .btn-secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { border-color: var(--muted); }
+
+    .signup {
+      max-width: 420px;
+      margin: 3rem auto;
+      padding: 0 1.5rem;
+      text-align: center;
+    }
+    .signup h2 {
+      margin-bottom: 1rem;
+    }
+    .signup form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .signup input, .signup select {
+      padding: 0.7rem 1rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .signup input:focus, .signup select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .signup .note {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 0.5rem;
+    }
+    .signup .error {
+      color: #ef4444;
+      font-size: 0.85rem;
+      display: none;
+    }
+
+    footer {
+      text-align: center;
+      padding: 3rem 1.5rem;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+
+    @media (max-width: 480px) {
+      header h1 { font-size: 1.75rem; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="badge">Open Core · MCP Native · Any LLM</div>
+  <h1>Onshape AI Agent</h1>
+  <p>Adam-grade feature-tree editing via MCP. Works with Claude, Cursor, Gemini CLI, Windsurf, and any other MCP-compatible client. No vendor lock-in.</p>
+</header>
+
+<section class="features">
+  <div class="feature">
+    <h3>🔧 Feature Tree Editing</h3>
+    <p>Rename, suppress, reorder, and parametrize features natively. All changes live in the feature tree, not as black-box mesh exports.</p>
+  </div>
+  <div class="feature">
+    <h3>🤖 Any LLM Provider</h3>
+    <p>No API keys in the server. Reasoning happens in your chosen MCP client. Switch providers anytime without losing your workflows.</p>
+  </div>
+  <div class="feature">
+    <h3>⚡ 1-Click Automation</h3>
+    <p>Record macros of tool calls and replay them across Part Studios. Turn 20-click sequences into a single command.</p>
+  </div>
+  <div class="feature">
+    <h3>📐 Assembly Intelligence</h3>
+    <p>Create mates, check interference, analyze constraints, and generate BOMs — all through natural language.</p>
+  </div>
+</section>
+
+<section class="pricing">
+  <h2>Simple Pricing</h2>
+  <div class="tiers">
+    <div class="tier">
+      <h3>Free</h3>
+      <div class="price">$0 <span>/ mo</span></div>
+      <ul>
+        <li>Self-hosted stdio mode</li>
+        <li>All 59+ tools</li>
+        <li>Community support</li>
+        <li>100 calls/day hosted</li>
+      </ul>
+      <a class="btn btn-secondary" href="https://github.com/hedless/onshape-mcp">Self-Host</a>
+    </div>
+    <div class="tier popular">
+      <div class="label">Most Popular</div>
+      <h3>Pro</h3>
+      <div class="price">$29 <span>/ mo</span></div>
+      <ul>
+        <li>Hosted SSE endpoint</li>
+        <li>10,000 calls/day</li>
+        <li>Priority email support</li>
+        <li>Usage analytics</li>
+      </ul>
+      <button class="btn btn-primary" onclick="selectTier('pro')">Get Started</button>
+    </div>
+    <div class="tier">
+      <h3>Team</h3>
+      <div class="price">$79 <span>/ mo</span></div>
+      <ul>
+        <li>Up to 5 team members</li>
+        <li>50,000 calls/day</li>
+        <li>Shared workspaces</li>
+        <li>Admin controls</li>
+      </ul>
+      <button class="btn btn-primary" onclick="selectTier('team')">Get Started</button>
+    </div>
+    <div class="tier">
+      <h3>Enterprise</h3>
+      <div class="price">Custom</div>
+      <ul>
+        <li>Unlimited calls</li>
+        <li>SOC 2 + on-premise</li>
+        <li>PLM integration</li>
+        <li>SLA & dedicated support</li>
+      </ul>
+      <a class="btn btn-secondary" href="mailto:agent@example.com">Contact Sales</a>
+    </div>
+  </div>
+</section>
+
+<section class="signup">
+  <h2>Start Your Free Trial</h2>
+  <form id="signupForm" onsubmit="startCheckout(event)">
+    <input type="email" id="email" placeholder="you@company.com" required>
+    <select id="tierSelect">
+      <option value="pro">Pro — $29/mo</option>
+      <option value="team">Team — $79/mo</option>
+    </select>
+    <button type="submit" class="btn btn-primary">Continue to Checkout</button>
+    <div class="error" id="errorMsg"></div>
+    <p class="note">14-day free trial. Cancel anytime. No credit card required for trial.</p>
+  </form>
+</section>
+
+<footer>
+  <p>Onshape AI Agent is open-core software. The MCP server is free under MIT; hosted endpoints require a subscription.</p>
+  <p style="margin-top:0.5rem;">
+    <a href="https://github.com/hedless/onshape-mcp">GitHub</a> ·
+    <a href="../docs/BILLING_SETUP.md">Docs</a> ·
+    <a href="../README.md">README</a>
+  </p>
+</footer>
+
+<script>
+  const API_BASE = window.location.origin.includes('localhost')
+    ? 'http://localhost:3000'
+    : 'https://api.onshape-ai-agent.com';
+
+  function selectTier(tier) {
+    document.getElementById('tierSelect').value = tier;
+    document.getElementById('email').focus();
+    window.scrollTo({ top: document.querySelector('.signup').offsetTop - 40, behavior: 'smooth' });
+  }
+
+  async function startCheckout(e) {
+    e.preventDefault();
+    const email = document.getElementById('email').value;
+    const tier = document.getElementById('tierSelect').value;
+    const errorEl = document.getElementById('errorMsg');
+    errorEl.style.display = 'none';
+
+    try {
+      const res = await fetch(`${API_BASE}/v1/billing/checkout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, tier }),
+      });
+      const data = await res.json();
+      if (res.ok && data.checkout_url) {
+        window.location.href = data.checkout_url;
+      } else {
+        errorEl.textContent = data.error || 'Something went wrong. Please try again.';
+        errorEl.style.display = 'block';
+      }
+    } catch (err) {
+      errorEl.textContent = 'Network error. Is the server running?';
+      errorEl.style.display = 'block';
+    }
+  }
+</script>
+
+</body>
+</html>
