@@ -1350,3 +1350,191 @@ class TestPartStudioManager:
         queries = data["feature"]["parameters"][0]["queries"]
         assert len(queries) == 3
         assert "qCreatedBy(makeId('f1'))" in queries[0]["query"]
+
+    @pytest.mark.asyncio
+    async def test_update_sketch_success(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test updating an existing sketch feature."""
+        features_data = {
+            "features": [
+                {
+                    "featureId": "sketch_1",
+                    "btType": "BTMSketch-151",
+                    "featureType": "newSketch",
+                    "name": "Original Sketch",
+                    "suppressed": False,
+                    "parameters": [],
+                    "entities": [{"entityId": "line1"}],
+                    "constraints": [],
+                }
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=features_data)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "sketch_1"}})
+
+        new_entities = [{"entityId": "line2"}, {"entityId": "line3"}]
+        result = await partstudio_manager.update_sketch(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            feature_id="sketch_1",
+            entities=new_entities,
+        )
+
+        assert result["feature"]["featureId"] == "sketch_1"
+        call_args = onshape_client.post.call_args
+        assert call_args[1]["data"]["feature"]["entities"] == new_entities
+
+    @pytest.mark.asyncio
+    async def test_update_sketch_not_found(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test update_sketch when feature doesn't exist."""
+        features_data = {"features": []}
+        onshape_client.get = AsyncMock(return_value=features_data)
+
+        with pytest.raises(ValueError, match="Sketch feature missing_sketch not found"):
+            await partstudio_manager.update_sketch(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                sample_document_ids["element_id"],
+                feature_id="missing_sketch",
+                entities=[],
+            )
+
+    @pytest.mark.asyncio
+    async def test_update_sketch_preserve_constraints(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test update_sketch preserves constraints when only entities change."""
+        features_data = {
+            "features": [
+                {
+                    "featureId": "sketch_1",
+                    "btType": "BTMSketch-151",
+                    "featureType": "newSketch",
+                    "name": "Sketch",
+                    "suppressed": False,
+                    "parameters": [],
+                    "entities": [{"entityId": "line1"}],
+                    "constraints": [{"constraintType": "COINCIDENT"}],
+                }
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=features_data)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "sketch_1"}})
+
+        await partstudio_manager.update_sketch(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            feature_id="sketch_1",
+            entities=[{"entityId": "line2"}],
+        )
+
+        call_args = onshape_client.post.call_args
+        assert call_args[1]["data"]["feature"]["constraints"] == [{"constraintType": "COINCIDENT"}]
+
+    @pytest.mark.asyncio
+    async def test_execute_featurescript_success(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test executing custom FeatureScript."""
+        responses = [
+            {"id": "fs_123"},  # create feature studio (post 1)
+            {"success": True},  # write content (post 2)
+            {"feature": {"featureId": "feat_123"}},  # add custom feature via add_feature (post 3)
+        ]
+        onshape_client.post = AsyncMock(side_effect=responses)
+        onshape_client.get = AsyncMock(return_value={"namespace": "TestNS"})
+
+        result = await partstudio_manager.execute_featurescript(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            featurescript_code="export const myFeature = defineFeature(context is Context, queries) { };",
+            feature_name="My Custom Feature",
+        )
+
+        assert result["feature"]["featureId"] == "feat_123"
+        assert onshape_client.post.call_count == 3
+
+    @pytest.mark.asyncio
+    async def test_execute_featurescript_missing_export(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test execute_featurescript requires export const ... = defineFeature."""
+        responses = [
+            {"id": "fs_123"},  # create feature studio
+            {"success": True},  # write content
+        ]
+        onshape_client.post = AsyncMock(side_effect=responses)
+        onshape_client.get = AsyncMock(return_value={"namespace": "TestNS"})
+
+        with pytest.raises(ValueError, match="export const"):
+            await partstudio_manager.execute_featurescript(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                sample_document_ids["element_id"],
+                featurescript_code="function badCode() { }",
+            )
+
+    @pytest.mark.asyncio
+    async def test_get_feature_details_api_call(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test get_feature_details makes correct API call."""
+        expected = {"featureId": "f1", "name": "Feature1", "parameters": []}
+        onshape_client.get = AsyncMock(return_value=expected)
+
+        result = await partstudio_manager.get_feature_details(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "f1",
+        )
+
+        assert result == expected
+        call_args = onshape_client.get.call_args
+        assert "/features/featureid/f1" in call_args[0][0]
+
+    @pytest.mark.asyncio
+    async def test_cleanup_feature_tree_no_changes(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test cleanup when tree is already clean."""
+        tree_data = {
+            "features": [
+                {"featureId": "f1", "name": "GoodName", "featureType": "sketch", "parameters": []},
+            ],
+            "featureStates": {"f1": {"featureStatus": "OK"}},
+        }
+        onshape_client.get = AsyncMock(return_value=tree_data)
+
+        result = await partstudio_manager.cleanup_feature_tree(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        assert result["renamed"] == []
+        assert result["suppressed"] == []
+
+    @pytest.mark.asyncio
+    async def test_create_part_studio_success_returns_result(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test create_part_studio returns API response."""
+        expected = {"elementId": "elem_new", "name": "New Studio"}
+        onshape_client.post = AsyncMock(return_value=expected)
+
+        result = await partstudio_manager.create_part_studio(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            "New Studio",
+        )
+
+        assert result == expected
+        call_args = onshape_client.post.call_args
+        assert call_args[1]["data"]["name"] == "New Studio"
