@@ -83,3 +83,23 @@ class TestAuditLogger:
         """Test querying an empty log."""
         entries = audit_logger.get_entries()
         assert entries == []
+
+    def test_clear_when_no_file(self, audit_logger):
+        """Test clearing when log file doesn't exist."""
+        audit_logger.clear()
+        assert not audit_logger.log_file.exists()
+
+    def test_skips_corrupt_lines(self, audit_logger):
+        """Test that corrupt/empty lines are skipped when reading."""
+        audit_logger.log("tool_a", {"x": 1}, True)
+        # Append a corrupt line and an empty line
+        with open(audit_logger.log_file, "a", encoding="utf-8") as f:
+            f.write("\n")
+            f.write("not valid json\n")
+            f.write("\n")
+        audit_logger.log("tool_b", {"x": 2}, True)
+
+        entries = audit_logger.get_entries()
+        assert len(entries) == 2
+        assert entries[0]["tool_name"] == "tool_b"
+        assert entries[1]["tool_name"] == "tool_a"
