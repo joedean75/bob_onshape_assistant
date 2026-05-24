@@ -12,6 +12,8 @@ This MCP server exposes Adam-grade CAD manipulation primitives that let any LLM:
 - **Execute** custom FeatureScript for operations not available in the REST API
 - **Query** edges by radius, type, or feature for intelligent fillet/chamfer workflows
 - **Clean up** messy feature trees automatically (rename generics, suppress broken features)
+- **Analyze** designs for manufacturability (DFM) and drawing completeness
+- **Sketch on geometry** — create parametric sketches on faces from existing features
 
 All changes are **parametric** — they live in the feature tree, not as black-box mesh exports.
 
@@ -206,6 +208,7 @@ Add to your Cursor MCP settings (`~/.cursor/mcp.json`):
 | `create_sketch_circle` | Circle on a standard plane |
 | `create_sketch_line` | Line on a standard plane |
 | `create_sketch_arc` | Arc on a standard plane |
+| `create_sketch_on_geometry` | Sketch on a face from an existing feature |
 | `create_extrude` | Extrude a sketch |
 | `create_thicken` | Thicken a sketch |
 | `create_revolve` | Revolve a sketch around an axis |
@@ -214,6 +217,7 @@ Add to your Cursor MCP settings (`~/.cursor/mcp.json`):
 | `create_linear_pattern` | Repeat features along an axis |
 | `create_circular_pattern` | Repeat features around an axis |
 | `create_boolean` | Union, subtract, or intersect bodies |
+| `group_features` | Group features into a named folder in the feature tree |
 
 ### Assembly Management
 | Tool | Description |
@@ -236,6 +240,20 @@ Add to your Cursor MCP settings (`~/.cursor/mcp.json`):
 | `analyze_assembly` | Analyze mates, find unmated parts, detect constraint issues |
 | `get_face_coordinate_system` | Query outward-facing coordinate system for a face |
 
+### DFM & Manufacturing Analysis
+| Tool | Description |
+|------|-------------|
+| `dfm_check` | Full Design for Manufacturing report (wall thickness, draft, undercuts, holes) |
+| `analyze_overhangs` | Check overhang angles for additive manufacturing support requirements |
+| `enhanced_bom` | BOM with part numbers, suppliers, material, mass, and cost fields |
+| `bom_export_csv` | Export BOM to CSV for Excel/ERP import |
+
+### Document Organization
+| Tool | Description |
+|------|-------------|
+| `make_folder` | Create a project folder |
+| `clean_directory` | Bulk delete documents by pattern (with dry-run support) |
+
 ### Export
 | Tool | Description |
 |------|-------------|
@@ -244,11 +262,14 @@ Add to your Cursor MCP settings (`~/.cursor/mcp.json`):
 | `import_file` | Import STEP, IGES, SolidWorks, CATIA, NX, etc. |
 | `get_translation_status` | Check import/export translation job status |
 
-### Drawing
+### Drawing Intelligence
 | Tool | Description |
 |------|-------------|
 | `list_drawings` | List all drawing elements in a workspace |
 | `get_drawing_views` | Get all views from a drawing with types and scales |
+| `drawing_health_check` | Analyze drawings for missing views, scale issues, sheet coverage |
+| `compare_drawings` | Diff two drawings to find added/removed/modified views |
+| `extract_drawing_dimensions` | Geometry analysis with suggested dimension counts |
 
 ### Version & Audit
 | Tool | Description |
