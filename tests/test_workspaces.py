@@ -136,6 +136,18 @@ class TestRemoveMember:
         with pytest.raises(PermissionError, match="Admins cannot remove the workspace owner"):
             ws.remove_member(workspace.workspace_id, admin_key, owner_obj.key_id)
 
+    def test_admin_can_remove_member(self, owner_key, admin_key, member_key):
+        workspace = ws.create_workspace("Test", owner_key)
+        admin_obj = auth.get_key_by_hash(admin_key)
+        member_obj = auth.get_key_by_hash(member_key)
+        ws.add_member(workspace.workspace_id, owner_key, admin_obj.key_id, role=ws.Role.ADMIN.value)
+        ws.add_member(workspace.workspace_id, owner_key, member_obj.key_id)
+
+        # Admin should be able to remove a regular member
+        ws.remove_member(workspace.workspace_id, admin_key, member_obj.key_id)
+        members = ws.get_workspace_members(workspace.workspace_id)
+        assert not any(m["key_id"] == member_obj.key_id for m in members)
+
     def test_member_cannot_remove(self, owner_key, member_key):
         workspace = ws.create_workspace("Test", owner_key)
         member_obj = auth.get_key_by_hash(member_key)
@@ -214,3 +226,14 @@ class TestGetEffectiveTier:
 
         # team is higher than pro
         assert ws.get_effective_tier(member_key) == "team"
+
+    def test_same_tier_workspace_skipped(self, owner_key, member_key):
+        # Create two workspaces with the SAME tier
+        ws1 = ws.create_workspace("W1", owner_key, tier="pro")
+        ws2 = ws.create_workspace("W2", owner_key, tier="pro")
+        member_obj = auth.get_key_by_hash(member_key)
+        ws.add_member(ws1.workspace_id, owner_key, member_obj.key_id)
+        ws.add_member(ws2.workspace_id, owner_key, member_obj.key_id)
+
+        # Should still return pro, but the second workspace doesn't change best_rank
+        assert ws.get_effective_tier(member_key) == "pro"
