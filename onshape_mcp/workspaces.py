@@ -238,6 +238,7 @@ def get_workspace_members(workspace_id: str) -> list[dict]:
 
 def get_effective_tier(api_key: str) -> str:
     """Return the highest tier available to this key (personal or via workspace)."""
+    _init_workspace_tables()
     key_obj = get_key_by_hash(api_key)
     if key_obj is None:
         return "free"
