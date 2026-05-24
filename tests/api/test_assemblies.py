@@ -345,3 +345,115 @@ class TestAssemblyManager:
         assert "error" in result
         assert result["total_instances"] == 0
         assert result["bom"] == []
+
+
+    @pytest.mark.asyncio
+    async def test_get_assembly_definition(self, assembly_manager, onshape_client, sample_document_ids):
+        """Test getting assembly definition."""
+        onshape_client.get = AsyncMock(return_value={
+            "rootAssembly": {"instances": [], "features": []}
+        })
+
+        doc_id, ws_id, elem_id = sample_document_ids
+        result = await assembly_manager.get_assembly_definition(doc_id, ws_id, elem_id)
+
+        assert "rootAssembly" in result
+        onshape_client.get.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_create_assembly(self, assembly_manager, onshape_client, sample_document_ids):
+        """Test creating a new assembly."""
+        onshape_client.post = AsyncMock(return_value={"id": "new_asm_1", "name": "Test Assembly"})
+
+        doc_id, ws_id, _ = sample_document_ids
+        result = await assembly_manager.create_assembly(doc_id, ws_id, "Test Assembly")
+
+        assert result["id"] == "new_asm_1"
+        onshape_client.post.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_add_instance_part_studio(self, assembly_manager, onshape_client, sample_document_ids):
+        """Test adding a Part Studio instance to an assembly."""
+        onshape_client.post = AsyncMock(return_value={"success": True})
+
+        doc_id, ws_id, elem_id = sample_document_ids
+        result = await assembly_manager.add_instance(
+            doc_id, ws_id, elem_id, "ps_elem_1", part_id=None, is_assembly=False
+        )
+
+        assert result["success"] is True
+        call_args = onshape_client.post.call_args[1]["data"]
+        assert call_args["isWholePartStudio"] is True
+
+    @pytest.mark.asyncio
+    async def test_add_instance_assembly(self, assembly_manager, onshape_client, sample_document_ids):
+        """Test adding an Assembly instance to an assembly."""
+        onshape_client.post = AsyncMock(return_value={"success": True})
+
+        doc_id, ws_id, elem_id = sample_document_ids
+        result = await assembly_manager.add_instance(
+            doc_id, ws_id, elem_id, "asm_elem_1", is_assembly=True
+        )
+
+        assert result["success"] is True
+        call_args = onshape_client.post.call_args[1]["data"]
+        assert call_args["isAssembly"] is True
+
+    @pytest.mark.asyncio
+    async def test_enhanced_bom(self, assembly_manager, onshape_client, sample_document_ids):
+        """Test enhanced BOM with metadata."""
+        onshape_client.get = AsyncMock(return_value={
+            "properties": [
+                {"name": "part number", "value": "PN-12345"},
+                {"name": "supplier", "value": "Acme Corp"},
+                {"name": "cost", "value": "5.50"},
+                {"name": "lead time", "value": "14"},
+            ]
+        })
+
+        # We need to mock get_bom since enhanced_bom calls it
+        assembly_manager.get_bom = AsyncMock(return_value={
+            "bom": [
+                {
+                    "name": "Bracket",
+                    "quantity": 2,
+                    "part_id": "p1",
+                    "material": "Aluminum",
+                    "mass": 0.5,
+                    "document_id": "test_doc_123",
+                    "element_id": "elem_bracket",
+                }
+            ],
+            "total_instances": 2,
+            "unique_parts": 1,
+        })
+
+        doc_id, ws_id, elem_id = sample_document_ids
+        result = await assembly_manager.enhanced_bom(doc_id, ws_id, elem_id, include_costs=True)
+
+        assert result["unique_parts"] == 1
+        assert len(result["bom"]) == 1
+        item = result["bom"][0]
+        assert item["part_number"] == "PN-12345"
+        assert item["supplier"] == "Acme Corp"
+        assert item["cost_per_unit"] == 5.50
+        assert item["lead_time_days"] == 14
+
+    @pytest.mark.asyncio
+    async def test_bom_export_csv(self, assembly_manager, onshape_client, sample_document_ids):
+        """Test BOM CSV export."""
+        assembly_manager.get_bom = AsyncMock(return_value={
+            "bom": [
+                {"name": "Bracket", "quantity": 2, "part_id": "p1", "material": "Aluminum"},
+                {"name": "Bolt", "quantity": 8, "part_id": "p2"},
+            ],
+            "total_instances": 10,
+            "unique_parts": 2,
+        })
+
+        doc_id, ws_id, elem_id = sample_document_ids
+        csv = await assembly_manager.bom_export_csv(doc_id, ws_id, elem_id)
+
+        assert "Bracket" in csv
+        assert "Bolt" in csv
+        assert "2" in csv
