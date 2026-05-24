@@ -3,7 +3,7 @@
 import pytest
 import tempfile
 import os
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 from onshape_mcp.api.export import ExportManager
 

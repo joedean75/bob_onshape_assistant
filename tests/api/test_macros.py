@@ -1,9 +1,7 @@
 """Unit tests for the macro recording and replay system."""
 
-import json
 import pytest
 import tempfile
-from pathlib import Path
 
 from onshape_mcp.macros import MacroRecorder
 

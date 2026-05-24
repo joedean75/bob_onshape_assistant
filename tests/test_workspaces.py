@@ -65,7 +65,7 @@ class TestGetWorkspacesForKey:
     def test_get_workspaces_multiple(self, owner_key, member_key):
         # Owner creates two workspaces
         ws1 = ws.create_workspace("W1", owner_key)
-        ws2 = ws.create_workspace("W2", owner_key)
+        ws.create_workspace("W2", owner_key)
 
         # Member is added to one
         ws.add_member(ws1.workspace_id, owner_key, auth.get_key_by_hash(member_key).key_id)

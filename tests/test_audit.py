@@ -1,7 +1,5 @@
 """Unit tests for audit logging."""
 
-import json
-import os
 import tempfile
 import pytest
 

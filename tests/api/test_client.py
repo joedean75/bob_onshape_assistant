@@ -1,7 +1,6 @@
 """Unit tests for Onshape API client."""
 
 import pytest
-import base64
 from unittest.mock import Mock
 import httpx
 
