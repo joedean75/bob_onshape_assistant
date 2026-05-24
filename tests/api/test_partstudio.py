@@ -1059,6 +1059,98 @@ class TestPartStudioManager:
             )
         assert "No dimension found" in str(exc_info.value)
 
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_chamfer(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test adding a chamfer from a natural language prompt."""
+        body_details = {
+            "bodies": [
+                {
+                    "faces": [
+                        {
+                            "edges": [
+                                {"id": "e1"},
+                                {"id": "e2"},
+                                {"id": "e3"},
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=body_details)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "chamfer_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Chamfer all edges with 1.5mm distance",
+        )
+
+        assert result["feature_type"] == "chamfer"
+        assert result["distance"] == "1.5 mm"
+        assert result["edges_count"] == 3
+        assert result["feature_id"] == "chamfer_feat"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_extrude(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test adding an extrude from a natural language prompt."""
+        tree = {
+            "features": [
+                {"featureId": "f1", "name": "Sketch 1", "featureType": "sketch"},
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=tree)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "extrude_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Extrude 25mm",
+        )
+
+        assert result["feature_type"] == "extrude"
+        assert result["depth"] == "25.0 mm"
+        assert result["sketch_feature_id"] == "f1"
+        assert result["feature_id"] == "extrude_feat"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_no_edges(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test chamfer when no edges are found."""
+        body_details = {"bodies": []}
+        onshape_client.get = AsyncMock(return_value=body_details)
+
+        with pytest.raises(ValueError, match="No edges found"):
+            await partstudio_manager.add_feature_from_prompt(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                sample_document_ids["element_id"],
+                "Chamfer all edges with 1mm",
+            )
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_no_sketch(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test extrude when no sketch is found."""
+        tree = {"features": []}
+        onshape_client.get = AsyncMock(return_value=tree)
+
+        with pytest.raises(ValueError, match="No sketch found"):
+            await partstudio_manager.add_feature_from_prompt(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                sample_document_ids["element_id"],
+                "Extrude 10mm",
+            )
+
 
     @pytest.mark.asyncio
     async def test_get_configurations_success(
