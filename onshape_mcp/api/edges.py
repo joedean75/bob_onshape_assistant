@@ -33,11 +33,11 @@ class EdgeQuery:
         """
         script = """
         function(context is Context, queries) {
-            const allEdges = qEverything(EntityType.EDGE);
-            const edgeData = [];
+            var allEdges = qEverything(EntityType.EDGE);
+            var edgeData = [];
 
             for (var edge in evaluateQuery(context, allEdges)) {
-                const edgeInfo = {
+                var edgeInfo = {
                     "transientId": transientQueriesToStrings(context, edge)[0],
                     "deterministicId": undefined
                 };
@@ -48,7 +48,7 @@ class EdgeQuery:
                 } catch {}
 
                 // Get edge geometry type
-                const geom = evEdgeTangentLine(context, {
+                var geom = evEdgeTangentLine(context, {
                     "edge": edge,
                     "parameter": 0.5
                 });
@@ -57,7 +57,7 @@ class EdgeQuery:
 
                 // Try to get curvature info for circular edges
                 try {
-                    const curvature = evEdgeCurvature(context, {
+                    var curvature = evEdgeCurvature(context, {
                         "edge": edge,
                         "parameter": 0.5
                     });

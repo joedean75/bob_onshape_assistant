@@ -486,6 +486,7 @@ class SketchBuilder:
         start_angle: float = 0.0,
         end_angle: float = 180.0,
         is_construction: bool = False,
+        clockwise: bool = False,
     ) -> "SketchBuilder":
         """Add an arc to the sketch.
 
@@ -495,6 +496,7 @@ class SketchBuilder:
             start_angle: Start angle in degrees (0 = positive X direction)
             end_angle: End angle in degrees
             is_construction: Whether this is construction geometry
+            clockwise: If True, arc sweeps clockwise from start to end
 
         Returns:
             Self for chaining
@@ -527,7 +529,7 @@ class SketchBuilder:
                     "yCenter": cy_m,
                     "xDir": 1.0,
                     "yDir": 0.0,
-                    "clockwise": False,
+                    "clockwise": clockwise,
                 },
                 "centerId": f"{arc_id}.center",
                 "isConstruction": is_construction,

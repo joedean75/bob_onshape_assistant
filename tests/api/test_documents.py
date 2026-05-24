@@ -99,13 +99,14 @@ class TestElementInfo:
         assert elem.thumbnail is None
 
 
+@pytest.fixture
+def document_manager(onshape_client):
+    """Provide a DocumentManager instance."""
+    return DocumentManager(onshape_client)
+
+
 class TestDocumentManager:
     """Test DocumentManager operations."""
-
-    @pytest.fixture
-    def document_manager(self, onshape_client):
-        """Provide a DocumentManager instance."""
-        return DocumentManager(onshape_client)
 
     @pytest.fixture
     def sample_documents_response(self):
@@ -559,3 +560,110 @@ class TestDocumentManager:
         assert call_data["name"] == "Release 1.0"
         assert call_data["description"] == "Production ready"
         assert call_data["workspaceId"] == sample_document_ids["workspace_id"]
+
+
+class TestProjectManagement:
+    """Test project/folder management methods."""
+
+    @pytest.mark.asyncio
+    async def test_list_projects(self, document_manager, onshape_client):
+        """Test listing projects."""
+        projects = [
+            {"id": "proj1", "name": "Project One", "description": "First project"},
+            {"id": "proj2", "name": "Project Two"},
+        ]
+        onshape_client.get = AsyncMock(return_value=projects)
+
+        result = await document_manager.list_projects()
+
+        assert len(result) == 2
+        assert result[0]["id"] == "proj1"
+        assert result[1]["name"] == "Project Two"
+        onshape_client.get.assert_called_once_with("/api/v6/projects")
+
+    @pytest.mark.asyncio
+    async def test_list_projects_empty(self, document_manager, onshape_client):
+        """Test listing projects when none exist."""
+        onshape_client.get = AsyncMock(return_value=[])
+
+        result = await document_manager.list_projects()
+
+        assert result == []
+
+    @pytest.mark.asyncio
+    async def test_create_project(self, document_manager, onshape_client):
+        """Test creating a project."""
+        response = {"id": "new_proj", "name": "My Folder", "description": "A folder"}
+        onshape_client.post = AsyncMock(return_value=response)
+
+        result = await document_manager.create_project("My Folder", description="A folder")
+
+        assert result["id"] == "new_proj"
+        call_data = onshape_client.post.call_args[1]["data"]
+        assert call_data["name"] == "My Folder"
+        assert call_data["description"] == "A folder"
+
+    @pytest.mark.asyncio
+    async def test_create_project_without_description(self, document_manager, onshape_client):
+        """Test creating a project without description."""
+        response = {"id": "new_proj", "name": "My Folder"}
+        onshape_client.post = AsyncMock(return_value=response)
+
+        result = await document_manager.create_project("My Folder")
+
+        assert result["id"] == "new_proj"
+        call_data = onshape_client.post.call_args[1]["data"]
+        assert "description" not in call_data
+
+    @pytest.mark.asyncio
+    async def test_delete_project(self, document_manager, onshape_client):
+        """Test deleting a project."""
+        onshape_client.delete = AsyncMock(return_value={"success": True})
+
+        result = await document_manager.delete_project("proj123")
+
+        assert result["success"] is True
+        onshape_client.delete.assert_called_once_with("/api/v6/projects/proj123")
+
+    @pytest.mark.asyncio
+    async def test_list_documents_in_project(self, document_manager, onshape_client):
+        """Test listing documents within a project."""
+        response = {
+            "items": [
+                {
+                    "id": "doc1",
+                    "name": "Doc One",
+                    "createdAt": datetime.now().isoformat(),
+                    "modifiedAt": datetime.now().isoformat(),
+                    "owner": {"id": "user1", "name": "User"},
+                },
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=response)
+
+        result = await document_manager.list_documents_in_project("proj123")
+
+        assert len(result) == 1
+        assert result[0].id == "doc1"
+        assert result[0].name == "Doc One"
+        call_args = onshape_client.get.call_args
+        assert call_args[1]["params"]["projectId"] == "proj123"
+
+    @pytest.mark.asyncio
+    async def test_list_documents_in_project_empty(self, document_manager, onshape_client):
+        """Test listing documents in project when empty."""
+        onshape_client.get = AsyncMock(return_value={"items": []})
+
+        result = await document_manager.list_documents_in_project("proj123")
+
+        assert result == []
+
+    @pytest.mark.asyncio
+    async def test_delete_document(self, document_manager, onshape_client):
+        """Test deleting a document."""
+        onshape_client.delete = AsyncMock(return_value={"success": True})
+
+        result = await document_manager.delete_document("doc123")
+
+        assert result["success"] is True
+        onshape_client.delete.assert_called_once_with("/api/v6/documents/doc123")

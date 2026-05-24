@@ -52,19 +52,27 @@ class TestOnshapeClient:
         assert client._own_client is False
 
     def test_get_auth_header_encoding(self, mock_credentials):
-        """Test Basic Auth header generation."""
+        """Test HMAC-SHA256 auth header generation."""
         client = OnshapeClient(mock_credentials)
-        auth_header = client._get_auth_header()
+        auth_headers = client._build_auth_headers("GET", "/api/test")
 
-        # Verify it's a valid Basic auth header
-        assert auth_header.startswith("Basic ")
+        # Verify required headers are present
+        assert "Authorization" in auth_headers
+        assert "Date" in auth_headers
+        assert "On-Nonce" in auth_headers
 
-        # Decode and verify the credentials
-        encoded_part = auth_header.split(" ")[1]
-        decoded = base64.b64decode(encoded_part).decode()
-        expected = f"{mock_credentials.access_key}:{mock_credentials.secret_key}"
+        # Verify Authorization uses Onshape HMAC format
+        auth = auth_headers["Authorization"]
+        assert auth.startswith("On ")
+        assert ":HmacSHA256:" in auth
 
-        assert decoded == expected
+        # Verify Date is RFC 1123 format
+        assert "GMT" in auth_headers["Date"]
+
+        # Verify nonce is alphanumeric and >= 16 chars
+        nonce = auth_headers["On-Nonce"]
+        assert len(nonce) >= 16
+        assert nonce.isalnum()
 
     @pytest.mark.asyncio
     async def test_get_request_success(self, onshape_client, mock_httpx_client):
@@ -83,8 +91,10 @@ class TestOnshapeClient:
         call_args = mock_httpx_client.get.call_args
         headers = call_args.kwargs["headers"]
         assert "Authorization" in headers
-        assert headers["Authorization"].startswith("Basic ")
+        assert headers["Authorization"].startswith("On ")
         assert "Accept" in headers
+        assert "Date" in headers
+        assert "On-Nonce" in headers
 
     @pytest.mark.asyncio
     async def test_get_request_with_params(self, onshape_client, mock_httpx_client):

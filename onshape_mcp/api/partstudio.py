@@ -478,11 +478,14 @@ class PartStudioManager:
 
         # 5. Add the custom feature to the Part Studio
         feature_data = {
-            "btType": "BTMFeature-134",
-            "featureType": feature_type_name,
-            "name": feature_name,
-            "namespace": namespace,
-            "parameters": [],
+            "btType": "BTFeatureDefinitionCall-1406",
+            "feature": {
+                "btType": "BTMFeature-134",
+                "featureType": feature_type_name,
+                "name": feature_name,
+                "namespace": namespace,
+                "parameters": [],
+            },
         }
         return await self.add_feature(document_id, workspace_id, element_id, feature_data)
 

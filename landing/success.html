@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Welcome to Onshape AI Agent</title>
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --card: #11141a;
+      --text: #e6e8ec;
+      --muted: #8b92a8;
+      --accent: #3b82f6;
+      --accent-2: #22c55e;
+      --border: #1f2330;
+    }
+    * { box-sizing: border-box; margin: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+    .container {
+      max-width: 560px;
+      width: 100%;
+      text-align: center;
+    }
+    .icon {
+      font-size: 3rem;
+      margin-bottom: 1rem;
+    }
+    h1 { font-size: 1.75rem; margin-bottom: 0.5rem; }
+    p { color: var(--muted); margin-bottom: 1.5rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+      text-align: left;
+    }
+    .card h3 { margin-top: 0; font-size: 1rem; margin-bottom: 0.75rem; }
+    .key-box {
+      background: rgba(59,130,246,0.08);
+      border: 1px dashed var(--accent);
+      border-radius: 8px;
+      padding: 1rem;
+      font-family: "SF Mono", Monaco, monospace;
+      font-size: 0.85rem;
+      word-break: break-all;
+      color: var(--text);
+      margin-bottom: 0.75rem;
+    }
+    .btn {
+      display: inline-block;
+      padding: 0.7rem 1.2rem;
+      border-radius: 8px;
+      font-weight: 600;
+      text-decoration: none;
+      font-size: 0.95rem;
+      border: none;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-secondary { background: transparent; color: var(--text); border: 1px solid var(--border); margin-left: 0.5rem; }
+    .steps { text-align: left; margin-top: 1rem; }
+    .steps li { margin: 0.5rem 0; color: var(--muted); }
+    .steps code {
+      background: rgba(255,255,255,0.06);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.85rem;
+    }
+    footer {
+      margin-top: 2rem;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="icon">🎉</div>
+    <h1>You're all set!</h1>
+    <p>Your subscription is active. Here's your API key — copy it now, it won't be shown again.</p>
+
+    <div class="card">
+      <h3>🔑 Your API Key</h3>
+      <div class="key-box" id="apiKey">Loading...</div>
+      <button class="btn btn-primary" onclick="copyKey()">Copy to Clipboard</button>
+      <a class="btn btn-secondary" href="/dashboard" target="_blank">Open Dashboard</a>
+    </div>
+
+    <div class="card">
+      <h3>⚡ Quick Start</h3>
+      <ol class="steps">
+        <li>Copy your API key above</li>
+        <li>Add it to your MCP client config with header <code>X-API-Key</code></li>
+        <li>Connect to <code>/sse</code> on this server</li>
+        <li>Start asking your LLM to edit Onshape models!</li>
+      </ol>
+    </div>
+
+    <footer>
+      <p>Questions? <a href="mailto:agent@example.com" style="color:var(--accent)">Email us</a> or visit the <a href="/docs" style="color:var(--accent)">API Docs</a>.</p>
+    </footer>
+  </div>
+
+  <script>
+    async function loadKey() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const key = params.get('key');
+        if (key) {
+          document.getElementById('apiKey').textContent = key;
+        } else {
+          document.getElementById('apiKey').textContent = 'Key not found in URL. Check your email or visit the dashboard.';
+        }
+      } catch (e) {
+        document.getElementById('apiKey').textContent = 'Error loading key.';
+      }
+    }
+
+    function copyKey() {
+      const text = document.getElementById('apiKey').textContent;
+      navigator.clipboard.writeText(text).then(() => {
+        alert('Copied!');
+      });
+    }
+
+    loadKey();
+  </script>
+</body>
+</html>

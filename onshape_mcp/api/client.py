@@ -1,6 +1,10 @@
 """Onshape API client for REST API communication."""
 
 import base64
+import hashlib
+import hmac
+import os
+import uuid
 import httpx
 from typing import Any, Dict, Optional
 from pydantic import BaseModel
@@ -52,15 +56,51 @@ class OnshapeClient:
             self._client = httpx.AsyncClient(timeout=30.0)
             self._own_client = True
 
-    def _get_auth_header(self) -> str:
-        """Generate Basic Auth header from credentials.
+    def _build_auth_headers(
+        self,
+        method: str,
+        path: str,
+        query: str = "",
+        content_type: str = "",
+    ) -> Dict[str, str]:
+        """Generate Onshape API key authentication headers.
+
+        Onshape uses HMAC-SHA256 request signing. The signature is computed
+        from a lowercase string containing method, nonce, date, content-type,
+        path, and query string.
+
+        Args:
+            method: HTTP method (GET, POST, etc.)
+            path: URL path (e.g., "/api/v6/documents")
+            query: Query string without leading "?" (e.g., "limit=1")
+            content_type: Content-Type header value
 
         Returns:
-            Authorization header value
+            Dictionary with Authorization, Date, and On-Nonce headers
         """
-        auth_string = f"{self.credentials.access_key}:{self.credentials.secret_key}"
-        encoded = base64.b64encode(auth_string.encode()).decode()
-        return f"Basic {encoded}"
+        import datetime
+
+        # RFC 1123 date, e.g. "Mon, 11 Apr 2016 20:08:56 GMT"
+        auth_date = datetime.datetime.now(datetime.timezone.utc).strftime("%a, %d %b %Y %H:%M:%S GMT")
+
+        # Alphanumeric nonce, at least 16 chars, unique per request
+        nonce = str(uuid.uuid4()).replace("-", "")[:25]
+
+        # Build the signing string (ALL LOWERCASE)
+        # method\n + nonce\n + date\n + content_type\n + path\n + query\n
+        sign_string = f"{method}\n{nonce}\n{auth_date}\n{content_type}\n{path}\n{query}\n".lower()
+
+        signature = base64.b64encode(
+            hmac.new(self.credentials.secret_key.encode(), sign_string.encode(), hashlib.sha256).digest()
+        ).decode()
+
+        auth_header = f"On {self.credentials.access_key}:HmacSHA256:{signature}"
+
+        return {
+            "Authorization": auth_header,
+            "Date": auth_date,
+            "On-Nonce": nonce,
+        }
 
     def _sanitize_for_logging(self, data: Any, max_length: int = 200) -> str:
         """Sanitize sensitive data for logging.
@@ -94,6 +134,21 @@ class OnshapeClient:
             return result[:max_length] + "... (truncated)"
         return result
 
+    def _build_query_string(self, params: Optional[Dict[str, Any]]) -> str:
+        """Build a query string from params dict for signing.
+
+        Args:
+            params: Query parameters dictionary
+
+        Returns:
+            Query string without leading "?"
+        """
+        if not params:
+            return ""
+        # httpx encodes query params; we need the same encoding for the signature
+        from urllib.parse import urlencode
+        return urlencode(params, doseq=True)
+
     async def get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Make a GET request to Onshape API.
 
@@ -105,8 +160,10 @@ class OnshapeClient:
             JSON response data
         """
         url = f"{self.base_url}{path}"
+        query = self._build_query_string(params)
+        auth_headers = self._build_auth_headers("GET", path, query=query)
         headers = {
-            "Authorization": self._get_auth_header(),
+            **auth_headers,
             "Accept": "application/json;charset=UTF-8; qs=0.09",
         }
 
@@ -135,10 +192,13 @@ class OnshapeClient:
             JSON response data
         """
         url = f"{self.base_url}{path}"
+        query = self._build_query_string(params)
+        content_type = "application/json;charset=UTF-8; qs=0.09"
+        auth_headers = self._build_auth_headers("POST", path, query=query, content_type=content_type)
         headers = {
-            "Authorization": self._get_auth_header(),
+            **auth_headers,
             "Accept": "application/json;charset=UTF-8; qs=0.09",
-            "Content-Type": "application/json;charset=UTF-8; qs=0.09",
+            "Content-Type": content_type,
         }
 
         self._ensure_client()
@@ -190,8 +250,10 @@ class OnshapeClient:
             filename = os.path.basename(file_path)
 
         url = f"{self.base_url}{path}"
+        query = self._build_query_string(params)
+        auth_headers = self._build_auth_headers("POST", path, query=query)
         headers = {
-            "Authorization": self._get_auth_header(),
+            **auth_headers,
             "Accept": "application/json;charset=UTF-8; qs=0.09",
         }
 
@@ -233,8 +295,10 @@ class OnshapeClient:
             JSON response data
         """
         url = f"{self.base_url}{path}"
+        query = self._build_query_string(params)
+        auth_headers = self._build_auth_headers("DELETE", path, query=query)
         headers = {
-            "Authorization": self._get_auth_header(),
+            **auth_headers,
             "Accept": "application/json;charset=UTF-8; qs=0.09",
         }
 

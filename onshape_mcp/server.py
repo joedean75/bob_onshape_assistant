@@ -74,6 +74,13 @@ macro_recorder = MacroRecorder()
 # Initialize Onshape client
 _ak = os.getenv("ONSHAPE_ACCESS_KEY", "")
 _sk = os.getenv("ONSHAPE_SECRET_KEY", "")
+
+if not _ak or not _sk:
+    logger.warning(
+        "ONSHAPE_ACCESS_KEY and/or ONSHAPE_SECRET_KEY not set. "
+        "Set them as environment variables before making API calls."
+    )
+
 credentials = OnshapeCredentials(access_key=_ak, secret_key=_sk)
 client = OnshapeClient(credentials)
 partstudio_manager = PartStudioManager(client)
@@ -154,6 +161,11 @@ async def list_tools() -> list[Tool]:
                         "enum": ["NEW", "ADD", "REMOVE", "INTERSECT"],
                         "description": "Extrude operation type",
                         "default": "NEW",
+                    },
+                    "oppositeDirection": {
+                        "type": "boolean",
+                        "description": "Reverse extrude direction (flip normal). Useful for etching opposite faces from the same sketch plane.",
+                        "default": False,
                     },
                 },
                 "required": ["documentId", "workspaceId", "elementId", "sketchFeatureId", "depth"],
@@ -2037,6 +2049,49 @@ async def list_tools() -> list[Tool]:
                 "required": ["documentId", "workspaceId", "elementId", "instanceId", "faceId"],
             },
         ),
+        Tool(
+            name="make_folder",
+            description="Create a new folder (project) in Onshape to organize documents",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Name for the new folder"},
+                    "description": {
+                        "type": "string",
+                        "description": "Optional description for the folder",
+                    },
+                },
+                "required": ["name"],
+            },
+        ),
+        Tool(
+            name="clean_directory",
+            description="Delete documents from an Onshape folder (project). Useful for cleaning up temporary documents created during tasks. Optionally deletes the folder itself after emptying it.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "projectId": {
+                        "type": "string",
+                        "description": "ID of the folder/project to clean",
+                    },
+                    "namePattern": {
+                        "type": "string",
+                        "description": "Optional: only delete documents whose name contains this pattern (case-insensitive)",
+                    },
+                    "deleteProject": {
+                        "type": "boolean",
+                        "description": "Whether to delete the folder itself after emptying it",
+                        "default": False,
+                    },
+                    "dryRun": {
+                        "type": "boolean",
+                        "description": "If true, list what would be deleted without actually deleting",
+                        "default": False,
+                    },
+                },
+                "required": ["projectId"],
+            },
+        ),
     ]
 
 
@@ -2261,6 +2316,7 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
                 name=arguments.get("name", "Extrude"),
                 sketch_feature_id=arguments["sketchFeatureId"],
                 operation_type=op_type,
+                opposite_direction=arguments.get("oppositeDirection", False),
             )
 
             extrude.set_depth(arguments["depth"], variable_name=arguments.get("variableDepth"))
@@ -5052,6 +5108,101 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
         except Exception as e:
             return [TextContent(type="text", text=f"Error deleting macro: {str(e)}")]
 
+    elif name == "make_folder":
+        try:
+            project = await document_manager.create_project(
+                name=arguments["name"],
+                description=arguments.get("description"),
+            )
+            project_id = project.get("id", "unknown")
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Created folder '{arguments['name']}'\n"
+                    f"Project ID: {project_id}\n"
+                    f"Use this ID with clean_directory to manage documents in this folder.",
+                )
+            ]
+        except httpx.HTTPStatusError as e:
+            logger.error(f"API error creating folder: {e.response.status_code}")
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Error creating folder: API returned {e.response.status_code}. Check permissions and try again.",
+                )
+            ]
+        except Exception as e:
+            logger.exception("Unexpected error creating folder")
+            return [TextContent(type="text", text=f"Error creating folder: {str(e)}")]
+
+    elif name == "clean_directory":
+        try:
+            project_id = arguments["projectId"]
+            name_pattern = arguments.get("namePattern", "").lower()
+            delete_project = arguments.get("deleteProject", False)
+            dry_run = arguments.get("dryRun", False)
+
+            # List documents in the project
+            docs = await document_manager.list_documents_in_project(project_id)
+
+            if name_pattern:
+                docs = [d for d in docs if name_pattern in d.name.lower()]
+
+            if not docs:
+                msg = "No documents found to delete"
+                if name_pattern:
+                    msg += f" matching pattern '{name_pattern}'"
+                if delete_project and not dry_run:
+                    await document_manager.delete_project(project_id)
+                    msg += f". Folder '{project_id}' has been deleted."
+                return [TextContent(type="text", text=msg + ".")]
+
+            lines = []
+            if dry_run:
+                lines.append(f"[DRY RUN] Would delete {len(docs)} document(s) from folder '{project_id}':")
+                for doc in docs:
+                    lines.append(f"  - {doc.name} (ID: {doc.id})")
+                if delete_project:
+                    lines.append(f"  - Folder '{project_id}' would also be deleted.")
+                return [TextContent(type="text", text="\n".join(lines))]
+
+            # Actually delete
+            success = 0
+            failed = 0
+            for doc in docs:
+                try:
+                    await document_manager.delete_document(doc.id)
+                    success += 1
+                except Exception as del_err:
+                    logger.error(f"Failed to delete document {doc.id}: {del_err}")
+                    failed += 1
+
+            lines.append(f"Deleted {success}/{len(docs)} document(s) from folder '{project_id}'.")
+            if failed:
+                lines.append(f"{failed} deletion(s) failed (see logs).")
+
+            if delete_project:
+                try:
+                    await document_manager.delete_project(project_id)
+                    lines.append(f"Folder '{project_id}' has been deleted.")
+                except Exception as proj_err:
+                    logger.error(f"Failed to delete folder {project_id}: {proj_err}")
+                    lines.append(f"Could not delete folder: {proj_err}")
+
+            return [TextContent(type="text", text="\n".join(lines))]
+
+        except httpx.HTTPStatusError as e:
+            logger.error(f"API error cleaning directory: {e.response.status_code}")
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Error cleaning directory: API returned {e.response.status_code}. Check the project ID and permissions.",
+                )
+            ]
+        except Exception as e:
+            logger.exception("Unexpected error cleaning directory")
+            return [TextContent(type="text", text=f"Error cleaning directory: {str(e)}")]
+
     else:
         raise ValueError(f"Unknown tool: {name}")
 
@@ -5191,10 +5342,17 @@ def create_sse_app():
             await send({"type": "http.response.body", "body": html.encode()})
             return
 
-        # ─── Landing page ────────────────────────────────────────────────────
-        if path == "/" or path == "/index.html":
+        # ─── Static landing pages ────────────────────────────────────────────
+        landing_routes = {
+            "/": "index.html",
+            "/index.html": "index.html",
+            "/success": "success.html",
+            "/cancel": "cancel.html",
+            "/docs": "docs.html",
+        }
+        if path in landing_routes:
             import pathlib
-            landing_path = pathlib.Path(__file__).parent.parent / "landing" / "index.html"
+            landing_path = pathlib.Path(__file__).parent.parent / "landing" / landing_routes[path]
             if landing_path.exists():
                 html = landing_path.read_text()
                 await send({
@@ -5204,7 +5362,7 @@ def create_sse_app():
                 })
                 await send({"type": "http.response.body", "body": html.encode()})
             else:
-                await auth_module.send_json(send, 404, {"error": "Landing page not found"})
+                await auth_module.send_json(send, 404, {"error": f"Page not found: {path}"})
             return
 
         # ─── Workspaces API ──────────────────────────────────────────────────

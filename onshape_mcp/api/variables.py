@@ -41,7 +41,9 @@ class VariableManager:
         response = await self.client.get(path)
 
         variables = []
-        for var_data in response:
+        # Onshape API returns {"variables": [...]}; handle both that and plain lists
+        var_list = response.get("variables", []) if isinstance(response, dict) else response
+        for var_data in var_list:
             variables.append(
                 Variable(
                     name=var_data.get("name", ""),

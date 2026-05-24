@@ -80,3 +80,4 @@ dev_scripts/
 .worktrees/
 .security-key
 logs/security/
+output/

@@ -405,3 +405,89 @@ class DocumentManager:
         """
         path = f"/api/v9/drawings/d/{document_id}/w/{workspace_id}/e/{element_id}/views"
         return await self.client.get(path)
+
+    # ─── Project / Folder Management ───────────────────────────────────────────
+
+    async def list_projects(self) -> List[Dict[str, Any]]:
+        """List all projects (folders) in the user's account.
+
+        Returns:
+            List of project data with id, name, description, etc.
+        """
+        response = await self.client.get("/api/v6/projects")
+        return response if isinstance(response, list) else []
+
+    async def create_project(self, name: str, description: Optional[str] = None) -> Dict[str, Any]:
+        """Create a new project (folder) in Onshape.
+
+        Args:
+            name: Name for the new project
+            description: Optional description
+
+        Returns:
+            Project data including id
+        """
+        data: Dict[str, Any] = {"name": name}
+        if description:
+            data["description"] = description
+        return await self.client.post("/api/v6/projects", data=data)
+
+    async def delete_project(self, project_id: str) -> Dict[str, Any]:
+        """Delete a project (folder).
+
+        Args:
+            project_id: Project ID to delete
+
+        Returns:
+            API response
+        """
+        return await self.client.delete(f"/api/v6/projects/{project_id}")
+
+    async def list_documents_in_project(self, project_id: str, limit: int = 50) -> List[DocumentInfo]:
+        """List documents within a specific project.
+
+        Args:
+            project_id: Project ID
+            limit: Maximum documents to return
+
+        Returns:
+            List of document information
+        """
+        params = {"projectId": project_id, "limit": limit}
+        response = await self.client.get("/api/v6/documents", params=params)
+
+        documents = []
+        for doc_data in response.get("items", []):
+            try:
+                thumbnail_data = doc_data.get("thumbnail")
+                thumbnail_url = None
+                if thumbnail_data and isinstance(thumbnail_data, dict):
+                    thumbnail_url = thumbnail_data.get("href")
+
+                doc = DocumentInfo(
+                    id=doc_data.get("id"),
+                    name=doc_data.get("name"),
+                    createdAt=doc_data.get("createdAt"),
+                    modifiedAt=doc_data.get("modifiedAt"),
+                    ownerId=doc_data.get("owner", {}).get("id", ""),
+                    ownerName=doc_data.get("owner", {}).get("name"),
+                    public=doc_data.get("public", False),
+                    description=doc_data.get("description"),
+                    thumbnail=thumbnail_url,
+                )
+                documents.append(doc)
+            except Exception:
+                continue
+
+        return documents
+
+    async def delete_document(self, document_id: str) -> Dict[str, Any]:
+        """Delete a document.
+
+        Args:
+            document_id: Document ID to delete
+
+        Returns:
+            API response
+        """
+        return await self.client.delete(f"/api/v6/documents/{document_id}")

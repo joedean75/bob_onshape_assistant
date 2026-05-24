@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API Docs — Onshape AI Agent</title>
+<style>
+:root { --bg: #0b0d10; --card: #11141a; --text: #e6e8ec; --muted: #8b92a8; --accent: #3b82f6; --border: #1f2330; }
+* { box-sizing: border-box; margin: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; padding: 2rem 1rem; }
+.container { max-width: 960px; margin: 0 auto; }
+nav { margin-bottom: 2rem; }
+nav a { color: var(--accent); text-decoration: none; margin-right: 1rem; font-size: 0.9rem; }
+h1 { font-size: 1.75rem; margin-bottom: 0.5rem; }
+h2 { font-size: 1.25rem; margin: 2rem 0 1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
+p { color: var(--muted); margin-bottom: 1rem; }
+table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.9rem; }
+th, td { text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; }
+code { background: rgba(255,255,255,0.06); padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.85rem; }
+.endpoint { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin: 0.75rem 0; }
+.endpoint h3 { font-size: 0.95rem; margin-bottom: 0.25rem; }
+.endpoint p { margin: 0; font-size: 0.85rem; }
+.method { color: var(--accent); font-weight: 700; font-size: 0.75rem; text-transform: uppercase; margin-right: 0.5rem; }
+footer { margin-top: 3rem; text-align: center; color: var(--muted); font-size: 0.8rem; }
+</style>
+</head>
+<body>
+<div class="container">
+<nav>
+  <a href="/">← Home</a>
+  <a href="/docs">API Docs</a>
+  <a href="/dashboard">Dashboard</a>
+</nav>
+
+<h1>📚 API Reference</h1>
+<p>Onshape AI Agent exposes both HTTP endpoints and MCP tools. Use the HTTP endpoints for billing and dashboard access; use MCP tools for CAD operations.</p>
+
+<h2>HTTP Endpoints</h2>
+<div class="endpoint">
+  <h3><span class="method">GET</span> /health</h3>
+  <p>Check server status. No auth required.</p>
+</div>
+<div class="endpoint">
+  <h3><span class="method">POST</span> /v1/billing/checkout</h3>
+  <p>Create a Stripe checkout session. Body: { email, tier, api_key_id }.</p>
+</div>
+<div class="endpoint">
+  <h3><span class="method">POST</span> /v1/billing/portal</h3>
+  <p>Create a Stripe customer portal session. Body: { stripe_customer_id }.</p>
+</div>
+<div class="endpoint">
+  <h3><span class="method">POST</span> /v1/billing/webhook</h3>
+  <p>Receive Stripe webhooks. Header: Stripe-Signature.</p>
+</div>
+<div class="endpoint">
+  <h3><span class="method">GET</span> /dashboard</h3>
+  <p>Usage dashboard. Requires <code>X-API-Key</code> header.</p>
+</div>
+<div class="endpoint">
+  <h3><span class="method">GET</span> /sse</h3>
+  <p>MCP SSE endpoint. Requires <code>X-API-Key</code> header.</p>
+</div>
+
+<h2>MCP Tools (87 total)</h2>
+<table>
+<thead><tr><th>Tool</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>create_sketch_rectangle</code></td><td>Create a rectangular sketch in a Part Studio with optional variable references</td></tr>
+<tr><td><code>create_extrude</code></td><td>Create an extrude feature from a sketch</td></tr>
+<tr><td><code>add_feature_from_prompt</code></td><td>Add a feature based on a natural language description. Recognizes common patterns: hole ('Add a 5mm hole through the top'), fillet ('Fillet all edges with 2mm'), chamfer ('Chamfer all edges with 1mm'), extrude ('Extrude the last sketch by 10mm'). Extracts dimensions automatically and executes the full workflow internally.</td></tr>
+<tr><td><code>create_thicken</code></td><td>Create a thicken feature from a sketch</td></tr>
+<tr><td><code>get_variables</code></td><td>Get all variables from a Part Studio variable table</td></tr>
+<tr><td><code>set_variable</code></td><td>Set or update a variable in a Part Studio variable table</td></tr>
+<tr><td><code>get_features</code></td><td>Get all features from a Part Studio</td></tr>
+<tr><td><code>get_feature_tree</code></td><td>Get a structured feature tree from a Part Studio with names, types, IDs, suppression state, and status. Useful for understanding and reasoning about the model's feature history.</td></tr>
+<tr><td><code>get_feature_details</code></td><td>Get detailed information about a single feature including all parameters and dependencies.</td></tr>
+<tr><td><code>get_part_metadata</code></td><td>Get mass properties (mass, volume, density, center of mass) for all parts in a Part Studio.</td></tr>
+<tr><td><code>analyze_feature_tree</code></td><td>Run a comprehensive health check on a Part Studio feature tree. Returns a health score (0-100), feature counts by type, detected issues (ERROR features, redundancies, hardcoded values), and actionable improvement suggestions.</td></tr>
+<tr><td><code>get_configurations</code></td><td>Get all configurations and configuration options for a Part Studio. Returns the current configuration state and a list of all configurable parameters (e.g., lists, booleans, lengths, angles).</td></tr>
+<tr><td><code>set_configuration</code></td><td>Set the active configuration for a Part Studio by providing a configuration string. Use get_configurations first to discover valid configuration strings.</td></tr>
+<tr><td><code>rename_feature</code></td><td>Rename a feature in a Part Studio to a more descriptive name. Useful for cleaning up feature trees.</td></tr>
+<tr><td><code>suppress_feature</code></td><td>Suppress a feature in a Part Studio (hide it from the model without deleting it).</td></tr>
+<tr><td><code>unsuppress_feature</code></td><td>Unsuppress a previously suppressed feature in a Part Studio.</td></tr>
+<tr><td><code>reorder_features</code></td><td>Reorder features in a Part Studio by providing feature IDs in the desired order. Any features not listed will remain at the end in their current relative order.</td></tr>
+<tr><td><code>update_feature_parameters</code></td><td>Update specific parameters of a feature by parameter ID. Common parameter IDs include 'depth' for extrudes, 'radius' for fillets, etc. Use get_feature_details to discover parameter IDs.</td></tr>
+<tr><td><code>execute_featurescript</code></td><td>Execute custom FeatureScript in a Part Studio by creating a Feature Studio and injecting the feature. The code must export a feature using: export const myFeature = defineFeature(...). This is useful for complex operations not available through standard tools.</td></tr>
+<tr><td><code>cleanup_feature_tree</code></td><td>Automatically clean up a Part Studio feature tree: rename generic features (Sketch 1, Extrude 1, etc.) to descriptive names, and suppress features in ERROR state. Returns a summary of all changes made.</td></tr>
+<tr><td><code>find_redundant_features</code></td><td>Analyze a Part Studio feature tree to identify redundant or mergeable features. Finds adjacent features of the same type with identical parameters (e.g., two fillets with the same radius, two chamfers with the same width). Returns a safety assessment indicating whether downstream features reference them, making merge safe or unsafe. Use this before merge_redundant_features to preview candidates.</td></tr>
+<tr><td><code>merge_redundant_features</code></td><td>Find and optionally merge redundant features in a Part Studio. In dry-run mode (default), analyzes and reports candidates without making changes. When dry_run=false, safely merges adjacent fillets and chamfers with identical parameters that have no downstream references. Always use find_redundant_features first to preview candidates.</td></tr>
+<tr><td><code>optimize_feature_tree</code></td><td>Run a comprehensive one-pass optimization on a Part Studio feature tree. Automatically applies safe fixes (renames generic features, suppresses broken ones), then analyzes for redundant features and hardcoded values that could be extracted into variables. Returns a unified report with all changes made and actionable recommendations.</td></tr>
+<tr><td><code>extract_variable</code></td><td>Extract a hardcoded feature parameter into a named variable. Creates the variable and updates the feature to reference it. Use get_feature_details to discover parameter IDs.</td></tr>
+<tr><td><code>delete_feature</code></td><td>Delete a feature from a Part Studio or Assembly</td></tr>
+<tr><td><code>list_documents</code></td><td>List documents in your Onshape account with optional filtering and sorting</td></tr>
+<tr><td><code>search_documents</code></td><td>Search for documents by name or description</td></tr>
+<tr><td><code>get_document</code></td><td>Get detailed information about a specific document</td></tr>
+<tr><td><code>get_document_summary</code></td><td>Get a comprehensive summary of a document including all workspaces and elements</td></tr>
+<tr><td><code>list_drawings</code></td><td>List all drawing elements in a workspace</td></tr>
+<tr><td><code>get_drawing_views</code></td><td>Get all views from a drawing including view names, types (front, top, section, detail, etc.), scales, and positions</td></tr>
+<tr><td><code>drawing_health_check</code></td><td>Analyze a drawing for common issues: missing orthographic views, missing section views, scale inconsistency, too many views per sheet, and unnamed views. Returns a health score (0-100) and actionable recommendations.</td></tr>
+<tr><td><code>compare_drawings</code></td><td>Compare two drawings and identify added, removed, and modified views. Useful for reviewing design changes between revisions.</td></tr>
+<tr><td><code>extract_drawing_dimensions</code></td><td>Extract dimension information and geometry analysis from a drawing. Returns edge counts per view and suggested dimension counts. Note: Onshape REST API does not expose actual dimension objects; use the Onshape UI to verify existing dimensions.</td></tr>
+<tr><td><code>enhanced_bom</code></td><td>Generate an enhanced Bill of Materials with part numbers, suppliers, material, mass, and optional cost fields. Fetches custom properties from Part Studio metadata when available.</td></tr>
+<tr><td><code>bom_export_csv</code></td><td>Export the assembly BOM as a CSV string suitable for Excel or ERP import. Includes item number, name, part number, quantity, material, mass, supplier, and costs.</td></tr>
+<tr><td><code>dfm_check</code></td><td>Run a Design for Manufacturing analysis on a Part Studio. Checks wall thickness, draft angles, undercuts, and hole accessibility. Returns a score (0-100) and actionable recommendations.</td></tr>
+<tr><td><code>list_versions</code></td><td>List all versions of a document with their names, IDs, creation dates, and creators. Versions are immutable snapshots of a workspace at a point in time.</td></tr>
+<tr><td><code>create_version</code></td><td>Create a new version from a workspace. Versions are immutable snapshots that preserve the state of a design at a specific point in time.</td></tr>
+<tr><td><code>get_parts</code></td><td>Get all parts from a Part Studio element</td></tr>
+<tr><td><code>get_assembly</code></td><td>Get assembly structure including instances and occurrences</td></tr>
+<tr><td><code>get_bom</code></td><td>Generate a Bill of Materials (BOM) for an assembly. Returns a structured list of all unique parts with their quantities, mass properties, and materials. Automatically fetches mass/volume data for each unique Part Studio referenced.</td></tr>
+<tr><td><code>get_audit_log</code></td><td>Query the audit log of recent MCP tool calls. Returns a structured list of tool invocations with timestamps, arguments, and success/failure status. Useful for troubleshooting, compliance, and usage analytics.</td></tr>
+<tr><td><code>clear_audit_log</code></td><td>Clear all audit log entries. This action cannot be undone.</td></tr>
+<tr><td><code>start_recording</code></td><td>Start recording a macro. All subsequent MCP tool calls (except macro/audit tools) will be captured into a sequence that can be saved and replayed later.</td></tr>
+<tr><td><code>stop_recording</code></td><td>Stop recording the current macro and return a preview of the captured steps.</td></tr>
+<tr><td><code>save_macro</code></td><td>Save the most recently recorded macro (or a macro defined by steps) to disk for later replay.</td></tr>
+<tr><td><code>list_macros</code></td><td>List all saved macros with their names, descriptions, and step counts.</td></tr>
+<tr><td><code>run_macro</code></td><td>Replay a saved macro step by step. Returns a report showing which steps succeeded or failed. Macro/audit/recording tools are skipped during replay to prevent recursion.</td></tr>
+<tr><td><code>delete_macro</code></td><td>Delete a saved macro by name. This action cannot be undone.</td></tr>
+<tr><td><code>create_document</code></td><td>Create a new Onshape document</td></tr>
+<tr><td><code>create_part_studio</code></td><td>Create a new Part Studio in an existing document</td></tr>
+<tr><td><code>create_assembly</code></td><td>Create a new Assembly in an existing document</td></tr>
+<tr><td><code>add_assembly_instance</code></td><td>Add a part or sub-assembly instance to an assembly</td></tr>
+<tr><td><code>transform_instance</code></td><td>Apply a RELATIVE transform to an assembly instance (inches and degrees). Note: fails on fixed/grounded instances — use get_assembly_positions to check the 'fixed' flag first.</td></tr>
+<tr><td><code>create_fastened_mate</code></td><td>Create a fastened (rigid) mate between two assembly instances. Requires face IDs from Part Studio body details to place mate connectors on specific faces. Optional offsets shift connectors from face centers (in the face's local XY plane + Z along normal).</td></tr>
+<tr><td><code>create_revolute_mate</code></td><td>Create a revolute (rotation) mate between two assembly instances. The first instance rotates relative to the second around the mate connector Z-axis. Requires face IDs from Part Studio body details. Optional offsets shift connectors from face centers.</td></tr>
+<tr><td><code>create_slider_mate</code></td><td>Create a slider (linear motion) mate between two assembly instances. The first instance slides relative to the second — positive travel moves the first instance along the face normal direction away from the second. Swap instance order to reverse slide direction. Requires face IDs from Part Studio body details. Optional offsets shift connectors from face centers.</td></tr>
+<tr><td><code>create_cylindrical_mate</code></td><td>Create a cylindrical (slide + rotate) mate between two assembly instances. The first instance slides and rotates relative to the second along the mate connector Z-axis. Requires face IDs from Part Studio body details. Optional offsets shift connectors from face centers.</td></tr>
+<tr><td><code>create_mate_connector</code></td><td>Create an explicit mate connector on a face of an assembly instance. The connector is placed at the face center with its Z-axis along the face normal. Offsets are in the connector's LOCAL coordinate system (X/Y in-plane, Z along normal). Flipping the Z-axis also reverses the other axes via the right-hand rule, which affects how offset translations map to world space.</td></tr>
+<tr><td><code>create_sketch_circle</code></td><td>Create a circular sketch on a standard plane</td></tr>
+<tr><td><code>create_sketch_line</code></td><td>Create a line sketch on a standard plane</td></tr>
+<tr><td><code>create_sketch_arc</code></td><td>Create an arc sketch on a standard plane</td></tr>
+<tr><td><code>create_fillet</code></td><td>Create a fillet (rounded edge) on one or more edges</td></tr>
+<tr><td><code>create_chamfer</code></td><td>Create a chamfer (beveled edge) on one or more edges</td></tr>
+<tr><td><code>create_revolve</code></td><td>Create a revolve feature by rotating a sketch around an axis</td></tr>
+<tr><td><code>create_linear_pattern</code></td><td>Create a linear pattern of features</td></tr>
+<tr><td><code>create_circular_pattern</code></td><td>Create a circular pattern of features around an axis</td></tr>
+<tr><td><code>create_boolean</code></td><td>Perform a boolean operation (union, subtract, intersect) on bodies</td></tr>
+<tr><td><code>eval_featurescript</code></td><td>Evaluate a FeatureScript expression in a Part Studio (read-only, for querying geometry)</td></tr>
+<tr><td><code>get_bounding_box</code></td><td>Get the tight bounding box of all parts in a Part Studio</td></tr>
+<tr><td><code>get_edges</code></td><td>Get all edges from a Part Studio with geometry information (line, circle, arc) and radius for circular edges.</td></tr>
+<tr><td><code>find_circular_edges</code></td><td>Find circular edges in a Part Studio, optionally filtered by radius. Perfect for finding edges to fillet on holes or curved features!</td></tr>
+<tr><td><code>find_edges_by_feature</code></td><td>Find edges created by a specific feature (like an extrude or hole). Returns deterministic edge IDs for use with fillet/chamfer tools.</td></tr>
+<tr><td><code>export_part_studio</code></td><td>Export a Part Studio to STL, STEP, or other format</td></tr>
+<tr><td><code>export_assembly</code></td><td>Export an Assembly to STL, STEP, or other format</td></tr>
+<tr><td><code>import_file</code></td><td>Import an external CAD file (STEP, IGES, SolidWorks, CATIA, NX, etc.) into Onshape. Uploads the file and starts a translation job. Use get_translation_status with the returned translation ID to poll for completion.</td></tr>
+<tr><td><code>get_translation_status</code></td><td>Check the status of an import or export translation job. Returns the current state (ACTIVE, DONE, FAILED) and result URL if complete.</td></tr>
+<tr><td><code>check_assembly_interference</code></td><td>Check for overlapping/interfering parts in an assembly using bounding box detection. Returns which parts overlap and by how much.</td></tr>
+<tr><td><code>analyze_assembly</code></td><td>Analyze assembly constraint health: list all mates, identify unmated (floating) parts, summarize mate types, and detect under-constrained parts. Returns actionable warnings.</td></tr>
+<tr><td><code>get_assembly_positions</code></td><td>Get positions, sizes, and world-space bounds of all instances in an assembly (in inches)</td></tr>
+<tr><td><code>set_instance_position</code></td><td>Set an instance to an ABSOLUTE position in inches (unlike transform_instance which is relative). Resets rotation to identity. Note: fails on fixed/grounded instances (API returns 400).</td></tr>
+<tr><td><code>align_instance_to_face</code></td><td>Position source instance flush against a face of target instance. Faces: front (min Y), back (max Y), left (min X), right (max X), bottom (min Z), top (max Z). Only moves the perpendicular axis; other axes stay unchanged.</td></tr>
+<tr><td><code>get_body_details</code></td><td>Get face-level geometry details for all parts in a Part Studio. Returns face deterministic IDs, surface types (PLANE, CYLINDER, etc.), and for planar faces: normal vectors and origin points. Use face IDs with mate connector tools.</td></tr>
+<tr><td><code>get_assembly_features</code></td><td>Get all features (mates, mate connectors, etc.) from an assembly with their current state (OK, ERROR, SUPPRESSED). Useful for inspecting existing mates and debugging assembly issues.</td></tr>
+<tr><td><code>make_folder</code></td><td>Create a new folder (project) in Onshape to organize documents</td></tr>
+<tr><td><code>clean_directory</code></td><td>Delete documents from an Onshape folder (project). Useful for cleaning up temporary documents created during tasks. Optionally deletes the folder itself after emptying it.</td></tr>
+</tbody>
+</table>
+
+<footer>
+  <p>Onshape AI Agent — <a href="https://github.com/hedless/onshape-mcp" style="color:var(--accent)">GitHub</a></p>
+</footer>
+</div>
+</body>
+</html>
