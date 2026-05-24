@@ -145,3 +145,203 @@ class TestAssemblyManager:
         assert part["name"] == "Widget"
         assert part["quantity"] == 1
         assert "mass" not in part
+
+    @pytest.mark.asyncio
+    async def test_delete_instance(
+        self, assembly_manager, onshape_client, sample_document_ids
+    ):
+        """Test deleting an instance from an assembly."""
+        onshape_client.delete = AsyncMock(return_value={"success": True})
+
+        result = await assembly_manager.delete_instance(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "instance_123",
+        )
+
+        assert result == {"success": True}
+        call_args = onshape_client.delete.call_args
+        assert "/instance/nodeid/" in call_args[0][0]
+        assert "instance_123" in call_args[0][0]
+
+    @pytest.mark.asyncio
+    async def test_transform_occurrences(
+        self, assembly_manager, onshape_client, sample_document_ids
+    ):
+        """Test transforming occurrences in an assembly."""
+        onshape_client.post = AsyncMock(return_value={"transforms": []})
+
+        occurrences = [
+            {
+                "path": ["i1"],
+                "transform": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1],
+            }
+        ]
+        result = await assembly_manager.transform_occurrences(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            occurrences,
+        )
+
+        assert result == {"transforms": []}
+        call_args = onshape_client.post.call_args
+        assert "/occurrencetransforms" in call_args[0][0]
+        assert call_args[1]["data"]["isRelative"] is True
+
+    @pytest.mark.asyncio
+    async def test_add_feature(
+        self, assembly_manager, onshape_client, sample_document_ids
+    ):
+        """Test adding a feature to an assembly."""
+        expected = {"feature": {"featureId": "feat_123"}}
+        onshape_client.post = AsyncMock(return_value=expected)
+
+        feature_data = {"feature": {"featureType": "mate", "name": "Mate 1"}}
+        result = await assembly_manager.add_feature(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            feature_data,
+        )
+
+        assert result == expected
+        call_args = onshape_client.post.call_args
+        assert "/features" in call_args[0][0]
+        assert call_args[1]["data"] == feature_data
+
+    @pytest.mark.asyncio
+    async def test_delete_feature(
+        self, assembly_manager, onshape_client, sample_document_ids
+    ):
+        """Test deleting a feature from an assembly."""
+        onshape_client.delete = AsyncMock(return_value={"success": True})
+
+        result = await assembly_manager.delete_feature(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "feat_123",
+        )
+
+        assert result == {"success": True}
+        call_args = onshape_client.delete.call_args
+        assert "/features/" in call_args[0][0]
+        assert "feat_123" in call_args[0][0]
+
+    @pytest.mark.asyncio
+    async def test_get_features(
+        self, assembly_manager, onshape_client, sample_document_ids
+    ):
+        """Test getting assembly features."""
+        expected = {
+            "features": [
+                {"featureId": "f1", "featureType": "mate", "name": "Mate1"},
+                {"featureId": "f2", "featureType": "mate", "name": "Mate2"},
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=expected)
+
+        result = await assembly_manager.get_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        assert result == expected
+        call_args = onshape_client.get.call_args
+        assert "/features" in call_args[0][0]
+
+    @pytest.mark.asyncio
+    async def test_analyze_assembly(
+        self, assembly_manager, onshape_client, sample_document_ids
+    ):
+        """Test assembly analysis."""
+        assembly_data = {
+            "rootAssembly": {
+                "instances": [
+                    {"id": "i1", "name": "Part A", "type": "Part"},
+                    {"id": "i2", "name": "Part B", "type": "Part"},
+                ],
+                "features": [
+                    {"featureId": "f1", "typeName": "mate", "name": "Mate1", "matedEntities": [{"matedOccurrence": ["i1"]}, {"matedOccurrence": ["i2"]}]},
+                ],
+            }
+        }
+        features_data = {
+            "features": [
+                {"featureId": "f1", "parameters": [{"parameterId": "mateType", "value": "FASTENED"}]},
+            ]
+        }
+
+        call_count = [0]
+        async def mock_get(path, **kwargs):
+            call_count[0] += 1
+            if "features" in path and "featureid" not in path:
+                return features_data
+            return assembly_data
+
+        onshape_client.get = AsyncMock(side_effect=mock_get)
+
+        result = await assembly_manager.analyze_assembly(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        assert result["total_instances"] == 2
+        assert result["total_mates"] == 1
+        assert result["mate_type_summary"]["FASTENED"] == 1
+        assert len(result["unmated_parts"]) == 0
+
+    @pytest.mark.asyncio
+    async def test_analyze_assembly_unmated_parts(
+        self, assembly_manager, onshape_client, sample_document_ids
+    ):
+        """Test analyze_assembly identifies unmated parts."""
+        assembly_data = {
+            "rootAssembly": {
+                "instances": [
+                    {"id": "i1", "name": "Part A", "type": "Part"},
+                    {"id": "i2", "name": "Part B", "type": "Part"},
+                ],
+                "features": [],
+            }
+        }
+        features_data = {"features": []}
+
+        async def mock_get(path, **kwargs):
+            if "features" in path and "featureid" not in path:
+                return features_data
+            return assembly_data
+
+        onshape_client.get = AsyncMock(side_effect=mock_get)
+
+        result = await assembly_manager.analyze_assembly(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        assert result["total_instances"] == 2
+        assert result["total_mates"] == 0
+        assert len(result["unmated_parts"]) == 2
+        assert len(result["warnings"]) > 0
+
+    @pytest.mark.asyncio
+    async def test_get_bom_non_dict_response(
+        self, assembly_manager, onshape_client, sample_document_ids
+    ):
+        """Test get_bom handles non-dict assembly response gracefully."""
+        onshape_client.get = AsyncMock(return_value="error: not found")
+
+        result = await assembly_manager.get_bom(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        assert "error" in result
+        assert result["total_instances"] == 0
+        assert result["bom"] == []
