@@ -1,7 +1,7 @@
 """Tests for HTTP endpoints in server.py ASGI app."""
 
 import pytest
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch
 import httpx
 
 from onshape_mcp import server as server_module

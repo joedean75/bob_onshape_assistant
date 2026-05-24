@@ -8,7 +8,7 @@ and connected to from Claude Code without restarting Claude Code every time.
 
 import os
 import sys
-import asyncio
+
 from pathlib import Path
 
 project_root = Path(__file__).parent.resolve()
@@ -35,7 +35,7 @@ from onshape_mcp.server import main
 if __name__ == "__main__":
     print("🚀 Starting Onshape MCP Server in development mode...", flush=True)
     print(f"📂 Working directory: {project_root}", flush=True)
-    print(f"🔑 Using API credentials from environment", flush=True)
+    print("🔑 Using API credentials from environment", flush=True)
     print("🐛 Debug mode: Ready for VSCode debugger", flush=True)
     print("=" * 60, flush=True)
 
