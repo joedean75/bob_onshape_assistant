@@ -221,6 +221,11 @@ class AssemblyManager:
             BOM data with part list, quantities, and metadata
         """
         assembly = await self.get_assembly_definition(document_id, workspace_id, element_id)
+        # Defensive: API may return a string error body instead of JSON
+        if isinstance(assembly, str):
+            return {"bom": [], "total_instances": 0, "unique_parts": 0, "error": assembly}
+        if not isinstance(assembly, dict):
+            return {"bom": [], "total_instances": 0, "unique_parts": 0, "error": "Invalid assembly response"}
         instances = assembly.get("rootAssembly", {}).get("instances", [])
 
         if not instances:

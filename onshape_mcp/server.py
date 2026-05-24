@@ -2092,6 +2092,51 @@ async def list_tools() -> list[Tool]:
                 "required": ["projectId"],
             },
         ),
+        Tool(
+            name="create_sketch_on_geometry",
+            description="Create a sketch on a face from an existing feature (e.g., sketch on the side of an extrude). Enables carpentry-correct parametric design where sketches reference existing geometry.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "workspaceId": {"type": "string", "description": "Workspace ID"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                    "name": {"type": "string", "description": "Sketch name", "default": "Sketch"},
+                    "sourceFeatureId": {
+                        "type": "string",
+                        "description": "Feature ID whose face will be used as the sketch plane (e.g., an extrude feature ID)",
+                    },
+                    "entities": {
+                        "type": "array",
+                        "description": "Sketch entities (lines, circles, arcs). If omitted, creates an empty sketch.",
+                    },
+                    "constraints": {
+                        "type": "array",
+                        "description": "Sketch constraints. If omitted, no constraints are added.",
+                    },
+                },
+                "required": ["documentId", "workspaceId", "elementId", "sourceFeatureId"],
+            },
+        ),
+        Tool(
+            name="group_features",
+            description="Group a set of features into a named folder in the feature tree. Improves feature tree hygiene and organization.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "workspaceId": {"type": "string", "description": "Workspace ID"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                    "name": {"type": "string", "description": "Name for the feature group/folder"},
+                    "featureIds": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "List of feature IDs to group together",
+                    },
+                },
+                "required": ["documentId", "workspaceId", "elementId", "name", "featureIds"],
+            },
+        ),
     ]
 
 
@@ -4512,6 +4557,86 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
         except Exception as e:
             return [TextContent(type="text", text=f"Error getting bounding box: {str(e)}")]
 
+    elif name == "get_edges":
+        try:
+            result = await edge_query.get_edges(
+                document_id=arguments["documentId"],
+                workspace_id=arguments["workspaceId"],
+                element_id=arguments["elementId"],
+            )
+            import json
+
+            edges = result.get("result", {}).get("value", [])
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Found {len(edges)} edges.\n\n{json.dumps(result, indent=2)[:2000]}",
+                )
+            ]
+        except httpx.HTTPStatusError as e:
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Error getting edges: API returned {e.response.status_code}.",
+                )
+            ]
+        except Exception as e:
+            return [TextContent(type="text", text=f"Error getting edges: {str(e)}")]
+
+    elif name == "find_circular_edges":
+        try:
+            edges = await edge_query.find_circular_edges(
+                document_id=arguments["documentId"],
+                workspace_id=arguments["workspaceId"],
+                element_id=arguments["elementId"],
+                radius=arguments.get("radius"),
+                tolerance=arguments.get("tolerance", 0.001),
+            )
+            if not edges:
+                return [TextContent(type="text", text="No circular edges found matching criteria.")]
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Found {len(edges)} circular edge(s):\n" + "\n".join(f"  • {e}" for e in edges),
+                )
+            ]
+        except httpx.HTTPStatusError as e:
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Error finding circular edges: API returned {e.response.status_code}.",
+                )
+            ]
+        except Exception as e:
+            return [TextContent(type="text", text=f"Error finding circular edges: {str(e)}")]
+
+    elif name == "find_edges_by_feature":
+        try:
+            edges = await edge_query.find_edges_by_feature(
+                document_id=arguments["documentId"],
+                workspace_id=arguments["workspaceId"],
+                element_id=arguments["elementId"],
+                feature_id=arguments["featureId"],
+            )
+            if not edges:
+                return [TextContent(type="text", text="No edges found for this feature.")]
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Found {len(edges)} edge(s) from feature {arguments['featureId']}:\n"
+                    + "\n".join(f"  • {e}" for e in edges),
+                )
+            ]
+        except httpx.HTTPStatusError as e:
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Error finding edges: API returned {e.response.status_code}.",
+                )
+            ]
+        except Exception as e:
+            return [TextContent(type="text", text=f"Error finding edges: {str(e)}")]
+
     elif name == "export_part_studio":
         try:
             result = await export_manager.export_part_studio(
@@ -5202,6 +5327,68 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
         except Exception as e:
             logger.exception("Unexpected error cleaning directory")
             return [TextContent(type="text", text=f"Error cleaning directory: {str(e)}")]
+
+    elif name == "create_sketch_on_geometry":
+        try:
+            # Build empty sketch data if not provided
+            entities = arguments.get("entities", [])
+            constraints = arguments.get("constraints", [])
+            sketch_data = {"entities": entities, "constraints": constraints}
+
+            result = await partstudio_manager.create_sketch_on_geometry(
+                document_id=arguments["documentId"],
+                workspace_id=arguments["workspaceId"],
+                element_id=arguments["elementId"],
+                name=arguments.get("name", "Sketch"),
+                source_feature_id=arguments["sourceFeatureId"],
+                sketch_data=sketch_data,
+            )
+
+            feature_id = result.get("feature", {}).get("featureId", "unknown")
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Created sketch '{arguments.get('name', 'Sketch')}' on geometry from feature {arguments['sourceFeatureId']}.\n"
+                    f"Feature ID: {feature_id}\n"
+                    f"Face area: {result.get('face_area', 'unknown')}",
+                )
+            ]
+        except httpx.HTTPStatusError as e:
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Error creating sketch on geometry: API returned {e.response.status_code}. Check that the source feature ID is valid.",
+                )
+            ]
+        except Exception as e:
+            logger.exception("Unexpected error creating sketch on geometry")
+            return [TextContent(type="text", text=f"Error creating sketch on geometry: {str(e)}")]
+
+    elif name == "group_features":
+        try:
+            result = await partstudio_manager.group_features(
+                document_id=arguments["documentId"],
+                workspace_id=arguments["workspaceId"],
+                element_id=arguments["elementId"],
+                name=arguments["name"],
+                feature_ids=arguments["featureIds"],
+            )
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Created feature group '{arguments['name']}' with {len(arguments['featureIds'])} feature(s).",
+                )
+            ]
+        except httpx.HTTPStatusError as e:
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Error grouping features: API returned {e.response.status_code}.",
+                )
+            ]
+        except Exception as e:
+            logger.exception("Unexpected error grouping features")
+            return [TextContent(type="text", text=f"Error grouping features: {str(e)}")]
 
     else:
         raise ValueError(f"Unknown tool: {name}")

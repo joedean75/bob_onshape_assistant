@@ -1365,6 +1365,136 @@ class PartStudioManager:
             "feature_id": result.get("feature", {}).get("featureId", result.get("featureId")),
         }
 
+    async def create_sketch_on_geometry(
+        self,
+        document_id: str,
+        workspace_id: str,
+        element_id: str,
+        name: str,
+        source_feature_id: str,
+        sketch_data: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Create a sketch on a face from an existing feature.
+
+        Uses FeatureScript to find faces created by the source feature, then
+        creates a sketch with a geometry reference to the selected face.
+
+        Args:
+            document_id: Document ID
+            workspace_id: Workspace ID
+            element_id: Part Studio element ID
+            name: Sketch name
+            source_feature_id: Feature ID containing the target face
+            sketch_data: Sketch definition (entities, constraints, etc.)
+
+        Returns:
+            API response with created sketch feature
+        """
+        # Step 1: Use FeatureScript to find faces from the source feature
+        script = f'''function(context is Context, queries) {{
+            var faces = qCreatedBy(makeId("{source_feature_id}"), EntityType.FACE);
+            var faceList = evaluateQuery(context, faces);
+            var results = [];
+            for (var f in faceList) {{
+                var area = evArea(context, {{"entities": f}});
+                results = append(results, {{
+                    "area": area,
+                    "query": toString(f)
+                }});
+            }}
+            return results;
+        }}'''
+
+        path = (
+            f"/api/v8/partstudios/d/{document_id}/w/{workspace_id}"
+            f"/e/{element_id}/featurescript"
+        )
+        face_result = await self.client.post(path, params={"rollbackBarIndex": -1}, data={"script": script})
+
+        faces = []
+        if isinstance(face_result, dict):
+            result_data = face_result.get("result", {})
+            if isinstance(result_data, dict):
+                faces = result_data.get("value", [])
+
+        if not faces:
+            raise ValueError(f"No faces found for feature {source_feature_id}. Make sure the feature exists and has faces.")
+
+        # Select the largest face as the sketch plane
+        largest_face = max(faces, key=lambda f: f.get("area", 0))
+        face_query = largest_face.get("query", "")
+
+        if not face_query:
+            raise ValueError("Could not determine face query for sketch plane.")
+
+        # Step 2: Build the sketch feature with geometry reference
+        feature_data = {
+            "feature": {
+                "btType": "BTMSketch-151",
+                "featureType": "newSketch",
+                "name": name,
+                "suppressed": False,
+                "parameters": [
+                    {
+                        "btType": "BTMParameterQueryList-148",
+                        "parameterId": "sketchPlane",
+                        "queries": [{"btType": "BTMIndividualQuery-138", "query": face_query}],
+                    }
+                ],
+                "entities": sketch_data.get("entities", []),
+                "constraints": sketch_data.get("constraints", []),
+            }
+        }
+
+        result = await self.add_feature(document_id, workspace_id, element_id, feature_data)
+        return {
+            "feature": result,
+            "source_feature_id": source_feature_id,
+            "face_query": face_query,
+            "face_area": largest_face.get("area"),
+        }
+
+    async def group_features(
+        self,
+        document_id: str,
+        workspace_id: str,
+        element_id: str,
+        name: str,
+        feature_ids: List[str],
+    ) -> Dict[str, Any]:
+        """Group a set of features under a named folder in the feature tree.
+
+        Args:
+            document_id: Document ID
+            workspace_id: Workspace ID
+            element_id: Part Studio element ID
+            name: Group/folder name
+            feature_ids: List of feature IDs to group
+
+        Returns:
+            API response
+        """
+        path = f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/features"
+        data = {
+            "feature": {
+                "btType": "BTMFeature-134",
+                "featureType": "group",
+                "name": name,
+                "suppressed": False,
+                "parameters": [
+                    {
+                        "btType": "BTMParameterQueryList-148",
+                        "parameterId": "features",
+                        "queries": [
+                            {"btType": "BTMIndividualQuery-138", "query": f"qCreatedBy(makeId('{fid}'))"}
+                            for fid in feature_ids
+                        ],
+                    }
+                ],
+            }
+        }
+        return await self.client.post(path, data=data)
+
     async def _add_extrude_from_prompt(
         self, document_id, workspace_id, element_id, description, depth, unit_str
     ) -> Dict[str, Any]:

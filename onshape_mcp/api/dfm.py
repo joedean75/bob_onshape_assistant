@@ -31,7 +31,14 @@ class DFMManager:
             f"/e/{element_id}/featurescript"
         )
         data = {"script": script}
-        return await self.client.post(path, params={"rollbackBarIndex": -1}, data=data)
+        result = await self.client.post(path, params={"rollbackBarIndex": -1}, data=data)
+        # Defensive: FeatureScript eval can return None or a string on error
+        if result is None:
+            return {}
+        if isinstance(result, str):
+            # Some error responses come back as plain strings
+            return {"error": result}
+        return result
 
     async def check_wall_thickness(
         self,
