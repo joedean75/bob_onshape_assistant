@@ -937,7 +937,6 @@ class PartStudioManager:
 
         for feat in features:
             feat_id = feat.get("featureId", feat.get("id"))
-            feat_type = feat.get("typeName", feat.get("featureType", "unknown"))
             feat_name = feat.get("name", "")
             state_info = feature_states.get(feat_id, {})
             state = state_info.get("featureStatus", "OK")
@@ -1293,8 +1292,6 @@ class PartStudioManager:
         self, document_id, workspace_id, element_id, description, diameter, unit_str
     ) -> Dict[str, Any]:
         """Add a hole based on parsed description."""
-        import re
-
         desc_lower = description.lower()
         radius = diameter / 2.0
 
@@ -1309,12 +1306,11 @@ class PartStudioManager:
 
         # Determine depth (through = full depth, else = diameter as depth)
         depth = diameter  # default blind hole depth = diameter
-        extrude_type = "remove"
         if any(k in desc_lower for k in ("through", "thru", "all the way", "pass through")):
             depth = 1000.0  # large number for through-hole
 
         # Create sketch with circle
-        from ..builders.sketch import SketchBuilder, SketchPlane
+        from ..builders.sketch import SketchBuilder
         from ..builders.extrude import ExtrudeBuilder, ExtrudeType
 
         plane_id = await self.get_plane_id(document_id, workspace_id, element_id, plane)
@@ -1559,7 +1555,6 @@ class PartStudioManager:
         self, document_id, workspace_id, element_id, description, depth, unit_str
     ) -> Dict[str, Any]:
         """Extrude the most recent sketch by the given depth."""
-        import re
         from ..builders.extrude import ExtrudeBuilder, ExtrudeType
 
         desc_lower = description.lower()

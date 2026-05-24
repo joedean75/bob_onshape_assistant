@@ -384,7 +384,6 @@ class DFMManager:
         overhang_faces = []
         
         import math
-        threshold_rad = math.radians(max_overhang_deg)
         
         for face in face_data:
             nx = face.get("normalX", 0)
