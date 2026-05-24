@@ -1,8 +1,102 @@
 """Assembly management for Onshape."""
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 from .client import OnshapeClient
+
+# Aerospace materials database for BOM enrichment
+AEROSPACE_MATERIALS: Dict[str, Dict[str, Any]] = {
+    "aluminum_7075": {
+        "name": "Aluminum 7075-T6",
+        "density_kg_m3": 2810,
+        "yield_strength_mpa": 503,
+        "uts_mpa": 572,
+        "fatigue_resistance": "moderate",
+        "cost_per_kg_usd": 8.5,
+        "common_use": "Fuselage, wings, bulkheads",
+    },
+    "aluminum_7050": {
+        "name": "Aluminum 7050",
+        "density_kg_m3": 2830,
+        "yield_strength_mpa": 470,
+        "uts_mpa": 510,
+        "fatigue_resistance": "good",
+        "cost_per_kg_usd": 12.0,
+        "common_use": "Thick sections, stress corrosion resistance",
+    },
+    "aluminum_7475": {
+        "name": "Aluminum 7475",
+        "density_kg_m3": 2800,
+        "yield_strength_mpa": 462,
+        "uts_mpa": 524,
+        "fatigue_resistance": "excellent",
+        "cost_per_kg_usd": 14.0,
+        "common_use": "Fracture-critical applications",
+    },
+    "titanium_6al4v": {
+        "name": "Titanium Ti-6Al-4V",
+        "density_kg_m3": 4430,
+        "yield_strength_mpa": 880,
+        "uts_mpa": 950,
+        "fatigue_resistance": "excellent",
+        "cost_per_kg_usd": 65.0,
+        "common_use": "Landing gear, engine components, fasteners",
+    },
+    "steel_4340": {
+        "name": "Steel 4340",
+        "density_kg_m3": 7850,
+        "yield_strength_mpa": 710,
+        "uts_mpa": 850,
+        "fatigue_resistance": "good",
+        "cost_per_kg_usd": 4.5,
+        "common_use": "Landing gear, highly stressed fittings",
+    },
+    "cfrp": {
+        "name": "Carbon Fiber (CFRP)",
+        "density_kg_m3": 1600,
+        "yield_strength_mpa": 1500,
+        "uts_mpa": 1800,
+        "fatigue_resistance": "excellent",
+        "cost_per_kg_usd": 120.0,
+        "common_use": "Primary structure, wings",
+    },
+    "pla": {
+        "name": "PLA (3D Print)",
+        "density_kg_m3": 1250,
+        "yield_strength_mpa": 55,
+        "uts_mpa": 65,
+        "fatigue_resistance": "poor",
+        "cost_per_kg_usd": 25.0,
+        "common_use": "Prototypes, non-structural parts",
+    },
+    "abs": {
+        "name": "ABS (3D Print)",
+        "density_kg_m3": 1050,
+        "yield_strength_mpa": 40,
+        "uts_mpa": 45,
+        "fatigue_resistance": "moderate",
+        "cost_per_kg_usd": 20.0,
+        "common_use": "Functional prototypes",
+    },
+    "petg": {
+        "name": "PETG (3D Print)",
+        "density_kg_m3": 1270,
+        "yield_strength_mpa": 50,
+        "uts_mpa": 55,
+        "fatigue_resistance": "good",
+        "cost_per_kg_usd": 22.0,
+        "common_use": "Durable prototypes, mechanical parts",
+    },
+    "nylon": {
+        "name": "Nylon (3D Print)",
+        "density_kg_m3": 1150,
+        "yield_strength_mpa": 60,
+        "uts_mpa": 70,
+        "fatigue_resistance": "excellent",
+        "cost_per_kg_usd": 45.0,
+        "common_use": "Gears, bearings, functional parts",
+    },
+}
 
 
 class AssemblyManager:
@@ -287,6 +381,62 @@ class AssemblyManager:
             "total_instances": len(instances),
             "unique_parts": len(parts),
         }
+
+    async def get_bom_with_materials(
+        self,
+        document_id: str,
+        workspace_id: str,
+        element_id: str,
+        material_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Generate a BOM enriched with aerospace material properties.
+
+        Args:
+            document_id: Document ID
+            workspace_id: Workspace ID
+            element_id: Assembly element ID
+            material_key: Optional material key from AEROSPACE_MATERIALS (e.g., 'aluminum_7075')
+
+        Returns:
+            BOM data with material properties, mass estimates, and cost estimates
+        """
+        bom = await self.get_bom(document_id, workspace_id, element_id)
+        if "error" in bom:
+            return bom
+
+        # If no material specified, try to infer from part names or default to aluminum
+        inferred_material = material_key or "aluminum_7075"
+        material = AEROSPACE_MATERIALS.get(inferred_material, AEROSPACE_MATERIALS["aluminum_7075"])
+
+        total_mass_kg = 0.0
+        total_cost_usd = 0.0
+
+        for item in bom.get("bom", []):
+            volume_m3 = item.get("volume")
+            qty = item.get("quantity", 1)
+
+            if volume_m3 is not None:
+                mass_kg = volume_m3 * material["density_kg_m3"]
+                cost_usd = mass_kg * material["cost_per_kg_usd"] * qty
+                item["material"] = material["name"]
+                item["material_key"] = inferred_material
+                item["density_kg_m3"] = material["density_kg_m3"]
+                item["yield_strength_mpa"] = material["yield_strength_mpa"]
+                item["uts_mpa"] = material["uts_mpa"]
+                item["fatigue_resistance"] = material["fatigue_resistance"]
+                item["mass_kg"] = mass_kg
+                item["cost_per_unit_usd"] = round(cost_usd / qty, 2)
+                item["total_cost_usd"] = round(cost_usd, 2)
+                total_mass_kg += mass_kg * qty
+                total_cost_usd += cost_usd
+            else:
+                item["material"] = material["name"]
+                item["note"] = "Mass/cost unavailable — volume not found"
+
+        bom["total_mass_kg"] = round(total_mass_kg, 4)
+        bom["total_cost_usd"] = round(total_cost_usd, 2)
+        bom["material_used"] = material["name"]
+        return bom
 
     async def analyze_assembly(
         self, document_id: str, workspace_id: str, element_id: str

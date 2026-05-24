@@ -321,6 +321,119 @@ class DFMManager:
             ),
         }
 
+    async def check_overhangs(
+        self,
+        document_id: str,
+        workspace_id: str,
+        element_id: str,
+        max_overhang_deg: float = 45.0,
+    ) -> Dict[str, Any]:
+        """Check for overhang angles that require support in additive manufacturing.
+
+        Analyzes all faces and identifies those with normals pointing downward
+        at angles steeper than the threshold (typically 45° for FDM).
+
+        Args:
+            document_id: Document ID
+            workspace_id: Workspace ID
+            element_id: Part Studio element ID
+            max_overhang_deg: Maximum overhang angle without supports (degrees)
+
+        Returns:
+            Analysis with overhang faces and support recommendations
+        """
+        script = """function(context is Context, queries) {
+            var allParts = qAllModifiableSolidBodies();
+            var results = {"faces": []};
+            
+            for (var part in evaluateQuery(context, allParts)) {
+                var faces = qOwnedByBody(part, EntityType.FACE);
+                for (var face in evaluateQuery(context, faces)) {
+                    var area = evArea(context, {"entities": face});
+                    var normal = evFaceNormalAtCenter(context, face);
+                    results.faces = append(results.faces, {
+                        "partId": part.id,
+                        "area": area,
+                        "normalX": normal[0],
+                        "normalY": normal[1],
+                        "normalZ": normal[2]
+                    });
+                }
+            }
+            return results;
+        }"""
+        result = await self._eval_script(document_id, workspace_id, element_id, script)
+        
+        if isinstance(result, dict) and "error" in result:
+            return {
+                "check": "overhangs",
+                "max_overhang_degrees": max_overhang_deg,
+                "faces": [],
+                "issues": [{
+                    "issue": "analysis_failed",
+                    "severity": "warning",
+                    "detail": f"Could not analyze overhangs: {result['error']}",
+                }],
+                "pass": False,
+            }
+
+        raw = result.get("result", {}) if isinstance(result, dict) else {}
+        face_data = raw.get("faces", raw.get("value", {}).get("faces", []))
+        
+        issues = []
+        overhang_faces = []
+        
+        import math
+        threshold_rad = math.radians(max_overhang_deg)
+        
+        for face in face_data:
+            nx = face.get("normalX", 0)
+            ny = face.get("normalY", 0)
+            nz = face.get("normalZ", 0)
+            
+            # Calculate angle from vertical (Z-up)
+            # Dot product with [0, 0, 1] = nz
+            # Angle = acos(|nz|)
+            length = math.sqrt(nx*nx + ny*ny + nz*nz)
+            if length == 0:
+                continue
+            
+            cos_angle = abs(nz) / length
+            cos_angle = max(-1.0, min(1.0, cos_angle))
+            angle_rad = math.acos(cos_angle)
+            angle_deg = math.degrees(angle_rad)
+            
+            face_info = {
+                "part_id": face.get("partId", "unknown"),
+                "area": face.get("area"),
+                "overhang_angle_deg": round(angle_deg, 2),
+                "needs_support": angle_deg > max_overhang_deg,
+            }
+            overhang_faces.append(face_info)
+            
+            if angle_deg > max_overhang_deg:
+                issues.append({
+                    "part_id": face.get("partId", "unknown"),
+                    "issue": "overhang",
+                    "severity": "warning",
+                    "detail": f"Face overhang angle {angle_deg:.1f}° exceeds {max_overhang_deg}° — supports required",
+                    "suggestion": "Add supports, redesign angle, or use multi-axis printing",
+                })
+        
+        return {
+            "check": "overhangs",
+            "max_overhang_degrees": max_overhang_deg,
+            "faces_analyzed": len(overhang_faces),
+            "faces_needing_support": len(issues),
+            "faces": overhang_faces[:20],  # Limit detail output
+            "issues": issues,
+            "pass": len(issues) == 0,
+            "note": (
+                f"FDM printers typically need supports for overhangs > {max_overhang_deg}°. "
+                "Aerospace DfAM recommends designing within 45° where possible."
+            ),
+        }
+
     async def full_dfm_report(
         self, document_id: str, workspace_id: str, element_id: str
     ) -> Dict[str, Any]:
@@ -329,12 +442,14 @@ class DFMManager:
         draft = await self.check_draft_angles(document_id, workspace_id, element_id)
         undercut = await self.check_undercuts(document_id, workspace_id, element_id)
         holes = await self.check_hole_accessibility(document_id, workspace_id, element_id)
+        overhang = await self.check_overhangs(document_id, workspace_id, element_id)
 
         all_issues = (
             wall.get("issues", [])
             + draft.get("issues", [])
             + undercut.get("issues", [])
             + holes.get("issues", [])
+            + overhang.get("issues", [])
         )
 
         errors = [i for i in all_issues if i.get("severity") == "error"]
@@ -358,6 +473,7 @@ class DFMManager:
                 "draft_angles": draft,
                 "undercuts": undercut,
                 "hole_accessibility": holes,
+                "overhangs": overhang,
             },
             "recommendations": [
                 "Review all error-level issues before manufacturing",

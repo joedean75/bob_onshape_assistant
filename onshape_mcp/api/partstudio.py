@@ -1,6 +1,6 @@
 """Part Studio management for Onshape."""
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from .client import OnshapeClient
 
 
@@ -164,6 +164,66 @@ class PartStudioManager:
             f"/e/{element_id}/partid/{part_id}/boundingboxes"
         )
         return await self.client.get(path)
+
+    async def update_sketch(
+        self,
+        document_id: str,
+        workspace_id: str,
+        element_id: str,
+        feature_id: str,
+        entities: Optional[List[Dict[str, Any]]] = None,
+        constraints: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """Update an existing sketch feature with new entities and/or constraints.
+
+        Args:
+            document_id: Document ID
+            workspace_id: Workspace ID
+            element_id: Part Studio element ID
+            feature_id: Sketch feature ID to update
+            entities: New sketch entities (replaces existing if provided)
+            constraints: New sketch constraints (replaces existing if provided)
+
+        Returns:
+            API response
+        """
+        # First, get the current feature to preserve its structure
+        features = await self.get_features(document_id, workspace_id, element_id)
+        feature_list = features.get("features", [])
+
+        target_feature = None
+        for feat in feature_list:
+            if feat.get("featureId") == feature_id or feat.get("id") == feature_id:
+                target_feature = feat
+                break
+
+        if target_feature is None:
+            raise ValueError(f"Sketch feature {feature_id} not found")
+
+        # Build update payload preserving the sketch structure
+        update_data = {
+            "feature": {
+                "btType": target_feature.get("btType", "BTMSketch-151"),
+                "featureType": target_feature.get("featureType", "newSketch"),
+                "featureId": feature_id,
+                "name": target_feature.get("name", "Sketch"),
+                "suppressed": target_feature.get("suppressed", False),
+                "parameters": target_feature.get("parameters", []),
+            }
+        }
+
+        if entities is not None:
+            update_data["feature"]["entities"] = entities
+        else:
+            update_data["feature"]["entities"] = target_feature.get("entities", [])
+
+        if constraints is not None:
+            update_data["feature"]["constraints"] = constraints
+        else:
+            update_data["feature"]["constraints"] = target_feature.get("constraints", [])
+
+        path = f"/api/v9/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/features/featureid/{feature_id}"
+        return await self.client.post(path, data=update_data)
 
     async def create_part_studio(
         self, document_id: str, workspace_id: str, name: str

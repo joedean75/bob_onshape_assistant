@@ -1251,3 +1251,102 @@ class TestPartStudioManager:
         assert result["score"] == 100
         assert result["parts_count"] == 0
         assert result["variables_count"] == 0
+
+    @pytest.mark.asyncio
+    async def test_create_sketch_on_geometry_success(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test creating a sketch on a face from an existing feature."""
+        # First call: FeatureScript face query
+        face_result = {
+            "result": {
+                "value": [
+                    {"area": 0.01, "query": "FACE_QUERY_1"},
+                    {"area": 0.05, "query": "FACE_QUERY_2"},
+                ]
+            }
+        }
+        # Second call: add_feature
+        add_result = {"feature": {"featureId": "sketch_on_geom_1"}}
+
+        onshape_client.post = AsyncMock(side_effect=[face_result, add_result])
+
+        result = await partstudio_manager.create_sketch_on_geometry(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            name="Sketch on Face",
+            source_feature_id="extrude_1",
+            sketch_data={"entities": [], "constraints": []},
+        )
+
+        assert result["source_feature_id"] == "extrude_1"
+        assert result["face_query"] == "FACE_QUERY_2"  # largest face
+        assert result["face_area"] == 0.05
+
+    @pytest.mark.asyncio
+    async def test_create_sketch_on_geometry_no_faces(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test error when source feature has no faces."""
+        onshape_client.post = AsyncMock(return_value={"result": {"value": []}})
+
+        with pytest.raises(ValueError, match="No faces found for feature"):
+            await partstudio_manager.create_sketch_on_geometry(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                sample_document_ids["element_id"],
+                name="Sketch on Face",
+                source_feature_id="missing_feature",
+                sketch_data={"entities": [], "constraints": []},
+            )
+
+    @pytest.mark.asyncio
+    async def test_create_sketch_on_geometry_empty_query(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test error when face query is empty."""
+        face_result = {
+            "result": {
+                "value": [
+                    {"area": 0.01, "query": ""},
+                ]
+            }
+        }
+        onshape_client.post = AsyncMock(return_value=face_result)
+
+        with pytest.raises(ValueError, match="Could not determine face query"):
+            await partstudio_manager.create_sketch_on_geometry(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                sample_document_ids["element_id"],
+                name="Sketch on Face",
+                source_feature_id="extrude_1",
+                sketch_data={"entities": [], "constraints": []},
+            )
+
+    @pytest.mark.asyncio
+    async def test_group_features_success(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test grouping features into a named folder."""
+        expected = {"feature": {"featureId": "group_1", "name": "My Group"}}
+        onshape_client.post = AsyncMock(return_value=expected)
+
+        result = await partstudio_manager.group_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            name="My Group",
+            feature_ids=["f1", "f2", "f3"],
+        )
+
+        assert result == expected
+        call_args = onshape_client.post.call_args
+        assert "/features" in call_args[0][0]
+        data = call_args[1]["data"]
+        assert data["feature"]["featureType"] == "group"
+        assert data["feature"]["name"] == "My Group"
+        queries = data["feature"]["parameters"][0]["queries"]
+        assert len(queries) == 3
+        assert "qCreatedBy(makeId('f1'))" in queries[0]["query"]

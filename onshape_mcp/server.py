@@ -751,6 +751,46 @@ async def list_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="get_bom_with_materials",
+            description="Generate a BOM enriched with aerospace material properties (density, yield strength, UTS, fatigue resistance) and cost estimates. Useful for early-stage design validation and budgeting.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "workspaceId": {"type": "string", "description": "Workspace ID"},
+                    "elementId": {"type": "string", "description": "Assembly element ID"},
+                    "materialKey": {
+                        "type": "string",
+                        "description": "Material key from aerospace database (e.g., aluminum_7075, titanium_6al4v, cfrp, pla, petg)",
+                        "default": "aluminum_7075",
+                    },
+                },
+                "required": ["documentId", "workspaceId", "elementId"],
+            },
+        ),
+        Tool(
+            name="update_sketch",
+            description="Update an existing sketch feature with new entities and/or constraints. Preserves the sketch plane and other parameters.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "workspaceId": {"type": "string", "description": "Workspace ID"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                    "featureId": {"type": "string", "description": "Sketch feature ID to update"},
+                    "entities": {
+                        "type": "array",
+                        "description": "New sketch entities (replaces existing if provided)",
+                    },
+                    "constraints": {
+                        "type": "array",
+                        "description": "New sketch constraints (replaces existing if provided)",
+                    },
+                },
+                "required": ["documentId", "workspaceId", "elementId", "featureId"],
+            },
+        ),
+        Tool(
             name="dfm_check",
             description="Run a Design for Manufacturing analysis on a Part Studio. Checks wall thickness, draft angles, undercuts, and hole accessibility. Returns a score (0-100) and actionable recommendations.",
             inputSchema={
@@ -768,6 +808,24 @@ async def list_tools() -> list[Tool]:
                         "type": "number",
                         "description": "Minimum acceptable draft angle in degrees",
                         "default": 1.0,
+                    },
+                },
+                "required": ["documentId", "workspaceId", "elementId"],
+            },
+        ),
+        Tool(
+            name="analyze_overhangs",
+            description="Analyze a Part Studio for overhang angles that require support in additive manufacturing (3D printing). Identifies faces with normals pointing downward at steep angles. Aerospace DfAM recommends staying within 45° where possible.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "documentId": {"type": "string", "description": "Document ID"},
+                    "workspaceId": {"type": "string", "description": "Workspace ID"},
+                    "elementId": {"type": "string", "description": "Part Studio element ID"},
+                    "maxOverhangDegrees": {
+                        "type": "number",
+                        "description": "Maximum overhang angle without supports (degrees)",
+                        "default": 45.0,
                     },
                 },
                 "required": ["documentId", "workspaceId", "elementId"],
@@ -3558,6 +3616,64 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
             logger.exception("BOM CSV export failed")
             return [TextContent(type="text", text=f"Error: {str(e)}")]
 
+    elif name == "get_bom_with_materials":
+        try:
+            result = await assembly_manager.get_bom_with_materials(
+                arguments["documentId"],
+                arguments["workspaceId"],
+                arguments["elementId"],
+                material_key=arguments.get("materialKey", "aluminum_7075"),
+            )
+            if "error" in result:
+                return [TextContent(type="text", text=f"Error: {result['error']}")]
+
+            lines = [
+                f"**Material-Aware BOM ({result['unique_parts']} parts, {result['total_instances']} instances)**",
+                f"Material: {result['material_used']} | Total mass: {result.get('total_mass_kg', 'N/A')} kg | Total cost: ${result.get('total_cost_usd', 'N/A')}",
+                "",
+            ]
+            for i, item in enumerate(result.get("bom", []), 1):
+                line = f"{i}. {item['name']} × {item['quantity']}"
+                if item.get("mass_kg"):
+                    line += f" | Mass: {item['mass_kg']:.4f} kg"
+                if item.get("total_cost_usd"):
+                    line += f" | Cost: ${item['total_cost_usd']}"
+                if item.get("yield_strength_mpa"):
+                    line += f" | YS: {item['yield_strength_mpa']} MPa"
+                lines.append(line)
+            return [TextContent(type="text", text="\n".join(lines))]
+        except Exception as e:
+            logger.exception("Material-aware BOM failed")
+            return [TextContent(type="text", text=f"Error: {str(e)}")]
+
+    elif name == "update_sketch":
+        try:
+            result = await partstudio_manager.update_sketch(
+                document_id=arguments["documentId"],
+                workspace_id=arguments["workspaceId"],
+                element_id=arguments["elementId"],
+                feature_id=arguments["featureId"],
+                entities=arguments.get("entities"),
+                constraints=arguments.get("constraints"),
+            )
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Updated sketch {arguments['featureId']}.\n"
+                    f"Feature ID: {result.get('feature', {}).get('featureId', 'unknown')}",
+                )
+            ]
+        except httpx.HTTPStatusError as e:
+            return [
+                TextContent(
+                    type="text",
+                    text=f"Error updating sketch: API returned {e.response.status_code}.",
+                )
+            ]
+        except Exception as e:
+            logger.exception("Unexpected error updating sketch")
+            return [TextContent(type="text", text=f"Error updating sketch: {str(e)}")]
+
     elif name == "dfm_check":
         try:
             result = await dfm_manager.full_dfm_report(
@@ -3584,6 +3700,33 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
             return [TextContent(type="text", text="\n".join(lines))]
         except Exception as e:
             logger.exception("DFM check failed")
+            return [TextContent(type="text", text=f"Error: {str(e)}")]
+
+    elif name == "analyze_overhangs":
+        try:
+            result = await dfm_manager.check_overhangs(
+                arguments["documentId"],
+                arguments["workspaceId"],
+                arguments["elementId"],
+                max_overhang_deg=arguments.get("maxOverhangDegrees", 45.0),
+            )
+            lines = [
+                f"**Overhang Analysis ({result['faces_analyzed']} faces)**",
+                f"Threshold: {result['max_overhang_degrees']}° | Faces needing support: {result['faces_needing_support']}",
+                "",
+            ]
+            if result.get("pass"):
+                lines.append("✅ All faces are within overhang limits. No supports required.")
+            else:
+                lines.append("⚠️ Overhang issues found:")
+                for issue in result.get("issues", []):
+                    lines.append(f"  • {issue['detail']}")
+                    lines.append(f"    💡 {issue['suggestion']}")
+            lines.append("")
+            lines.append(result.get("note", ""))
+            return [TextContent(type="text", text="\n".join(lines))]
+        except Exception as e:
+            logger.exception("Overhang analysis failed")
             return [TextContent(type="text", text=f"Error: {str(e)}")]
 
     elif name == "list_versions":
