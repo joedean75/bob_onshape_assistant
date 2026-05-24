@@ -144,6 +144,23 @@ class TestRemoveMember:
         with pytest.raises(PermissionError, match="Only owners and admins can remove members"):
             ws.remove_member(workspace.workspace_id, member_key, member_obj.key_id)
 
+    def test_invalid_remover_key(self, owner_key, member_key):
+        workspace = ws.create_workspace("Test", owner_key)
+        member_obj = auth.get_key_by_hash(member_key)
+        ws.add_member(workspace.workspace_id, owner_key, member_obj.key_id)
+
+        with pytest.raises(PermissionError, match="Invalid remover API key"):
+            ws.remove_member(workspace.workspace_id, "osa_invalid_key", member_obj.key_id)
+
+    def test_remover_not_a_member(self, owner_key, member_key, admin_key):
+        workspace = ws.create_workspace("Test", owner_key)
+        member_obj = auth.get_key_by_hash(member_key)
+        ws.add_member(workspace.workspace_id, owner_key, member_obj.key_id)
+
+        # Admin key exists but is not a member of this workspace
+        with pytest.raises(PermissionError, match="You are not a member of this workspace"):
+            ws.remove_member(workspace.workspace_id, admin_key, member_obj.key_id)
+
 
 class TestGetWorkspaceMembers:
     def test_lists_all_members(self, owner_key, member_key):

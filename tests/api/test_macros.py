@@ -108,6 +108,24 @@ class TestMacroRecorder:
         """Test loading a non-existent macro."""
         assert recorder.get_macro("missing") is None
 
+    def test_list_macros_skips_corrupt_files(self, recorder):
+        """Test that corrupt JSON files are skipped when listing."""
+        recorder.save_macro("valid", [{"tool_name": "a", "arguments": {}}])
+        # Write a corrupt JSON file
+        corrupt_path = recorder.macros_dir / "corrupt.json"
+        corrupt_path.write_text("not valid json")
+
+        macros = recorder.list_macros()
+        assert len(macros) == 1
+        assert macros[0]["name"] == "valid"
+
+    def test_get_macro_corrupt_file_returns_none(self, recorder):
+        """Test that a corrupt macro file returns None."""
+        corrupt_path = recorder.macros_dir / "bad.json"
+        corrupt_path.write_text("not valid json")
+
+        assert recorder.get_macro("bad") is None
+
     def test_sanitize_filename(self, recorder):
         """Test filename sanitization for macro names."""
         steps = [{"tool_name": "a", "arguments": {}}]
