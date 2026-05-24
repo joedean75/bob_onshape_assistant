@@ -249,3 +249,177 @@ class TestOnshapeClient:
 
         # Verify path is appended correctly
         # This is tested indirectly through the get/post/delete methods
+
+    def test_sanitize_redacts_sensitive_keys(self, onshape_client):
+        """Test that sensitive keys are redacted in logging."""
+        data = {
+            "authorization": "secret_token",
+            "api_key": "my_key",
+            "secret": "shh",
+            "password": "12345",
+            "normal_key": "visible",
+        }
+        result = onshape_client._sanitize_for_logging(data)
+        assert "***REDACTED***" in result
+        assert "secret_token" not in result
+        assert "visible" in result
+
+    def test_sanitize_truncates_long_strings(self, onshape_client):
+        """Test that long strings are truncated."""
+        data = "x" * 500
+        result = onshape_client._sanitize_for_logging(data, max_length=100)
+        assert "... (truncated)" in result
+        assert len(result) <= 120
+
+    def test_build_query_string_empty(self, onshape_client):
+        """Test query string with no params."""
+        assert onshape_client._build_query_string(None) == ""
+        assert onshape_client._build_query_string({}) == ""
+
+    def test_build_query_string_with_params(self, onshape_client):
+        """Test query string construction."""
+        result = onshape_client._build_query_string({"key": "value", "limit": 10})
+        assert "key=value" in result
+        assert "limit=10" in result
+
+    @pytest.mark.asyncio
+    async def test_post_empty_response(self, onshape_client, mock_httpx_client):
+        """Test POST with empty response body."""
+        mock_response = Mock()
+        mock_response.json.return_value = {}
+        mock_response.raise_for_status.return_value = None
+        mock_response.status_code = 200
+        mock_response.content = b""
+        mock_response.text = ""
+        mock_httpx_client.post.return_value = mock_response
+
+        result = await onshape_client.post("/api/create", data={"name": "test"})
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_post_error_response_with_json(self, onshape_client, mock_httpx_client):
+        """Test POST error logging with JSON error body."""
+        mock_response = Mock()
+        mock_response.json.return_value = {"message": "Invalid parameter", "code": 4001}
+        mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            "Bad Request", request=Mock(), response=Mock(status_code=400)
+        )
+        mock_response.status_code = 400
+        mock_response.content = b'{"message": "Invalid parameter"}'
+        mock_response.text = '{"message": "Invalid parameter"}'
+        mock_httpx_client.post.return_value = mock_response
+
+        with pytest.raises(httpx.HTTPStatusError):
+            await onshape_client.post("/api/create", data={"name": "test"})
+
+    @pytest.mark.asyncio
+    async def test_post_error_response_without_json(self, onshape_client, mock_httpx_client):
+        """Test POST error logging with non-JSON error body."""
+        mock_response = Mock()
+        mock_response.json.side_effect = Exception("Not JSON")
+        mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            "Bad Request", request=Mock(), response=Mock(status_code=400)
+        )
+        mock_response.status_code = 400
+        mock_response.content = b"plain text error"
+        mock_response.text = "plain text error"
+        mock_httpx_client.post.return_value = mock_response
+
+        with pytest.raises(httpx.HTTPStatusError):
+            await onshape_client.post("/api/create", data={"name": "test"})
+
+    @pytest.mark.asyncio
+    async def test_delete_empty_response(self, onshape_client, mock_httpx_client):
+        """Test DELETE with empty response body."""
+        mock_response = Mock()
+        mock_response.json.return_value = {}
+        mock_response.raise_for_status.return_value = None
+        mock_response.content = b""
+        mock_httpx_client.delete.return_value = mock_response
+
+        result = await onshape_client.delete("/api/resource/123")
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_post_multipart_success(self, onshape_client, mock_httpx_client, tmp_path):
+        """Test multipart file upload."""
+        mock_response = Mock()
+        mock_response.json.return_value = {"uploaded": True}
+        mock_response.raise_for_status.return_value = None
+        mock_response.status_code = 200
+        mock_response.content = b'{"uploaded": true}'
+        mock_httpx_client.post.return_value = mock_response
+
+        # Create a temporary file
+        test_file = tmp_path / "test.step"
+        test_file.write_text("STEP file content")
+
+        result = await onshape_client.post_multipart(
+            "/api/import", str(test_file), filename="model.step"
+        )
+
+        assert result == {"uploaded": True}
+        call_args = mock_httpx_client.post.call_args
+        assert "files" in call_args.kwargs
+
+    @pytest.mark.asyncio
+    async def test_post_multipart_empty_response(self, onshape_client, mock_httpx_client, tmp_path):
+        """Test multipart upload with empty response."""
+        mock_response = Mock()
+        mock_response.json.return_value = {}
+        mock_response.raise_for_status.return_value = None
+        mock_response.status_code = 200
+        mock_response.content = b""
+        mock_httpx_client.post.return_value = mock_response
+
+        test_file = tmp_path / "test.stl"
+        test_file.write_text("STL content")
+
+        result = await onshape_client.post_multipart("/api/import", str(test_file))
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_post_multipart_error(self, onshape_client, mock_httpx_client, tmp_path):
+        """Test multipart upload error handling."""
+        mock_response = Mock()
+        mock_response.json.side_effect = Exception("Not JSON")
+        mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            "Bad Request", request=Mock(), response=Mock(status_code=400)
+        )
+        mock_response.status_code = 400
+        mock_response.content = b"error"
+        mock_response.text = "error"
+        mock_httpx_client.post.return_value = mock_response
+
+        test_file = tmp_path / "test.stl"
+        test_file.write_text("STL content")
+
+        with pytest.raises(httpx.HTTPStatusError):
+            await onshape_client.post_multipart("/api/import", str(test_file))
+
+    @pytest.mark.asyncio
+    async def test_get_request_empty_response(self, onshape_client, mock_httpx_client):
+        """Test GET with empty response (should still call json())."""
+        mock_response = Mock()
+        mock_response.json.return_value = {}
+        mock_response.raise_for_status.return_value = None
+        mock_httpx_client.get.return_value = mock_response
+
+        result = await onshape_client.get("/api/test")
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_close_without_owning(self, onshape_client, mock_httpx_client):
+        """Test close when client doesn't own the httpx client."""
+        onshape_client._own_client = False
+        await onshape_client.close()
+        mock_httpx_client.aclose.assert_not_called()
+
+    def test_auth_headers_with_query(self, mock_credentials):
+        """Test auth headers include query string in signature."""
+        client = OnshapeClient(mock_credentials)
+        headers = client._build_auth_headers("GET", "/api/test", query="limit=10")
+
+        assert "Authorization" in headers
+        assert "On-Nonce" in headers
+        assert "Date" in headers
