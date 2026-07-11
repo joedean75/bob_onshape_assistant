@@ -388,3 +388,4 @@ MIT License
 - Edge query tools inspired by [clarsbyte/onshape-mcp](https://github.com/clarsbyte/onshape-mcp)
 - [Model Context Protocol](https://modelcontextprotocol.io/)
 - Onshape API documentation: https://onshape-public.github.io/docs/
+# bob_onshape_assistant
