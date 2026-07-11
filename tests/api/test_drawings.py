@@ -241,6 +241,55 @@ class TestDrawingManager:
         assert result["modified_views"][0]["name"] == "Top"
 
     @pytest.mark.asyncio
+    async def test_compare_drawings_type_change(
+        self, drawing_manager, onshape_client, sample_document_ids
+    ):
+        """Test comparing drawings where a view changes type."""
+        views_a = {
+            "views": [
+                {"name": "Front", "viewType": "FRONT", "scale": "1:1"},
+            ]
+        }
+        views_b = {
+            "views": [
+                {"name": "Front", "viewType": "SECTION", "scale": "1:1"},
+            ]
+        }
+        onshape_client.get = AsyncMock(side_effect=[views_a, views_b])
+
+        result = await drawing_manager.compare_drawings(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            "drawing_a",
+            "drawing_b",
+        )
+
+        assert len(result["modified_views"]) == 1
+        assert "type: FRONT -> SECTION" in result["modified_views"][0]["changes"]
+
+    @pytest.mark.asyncio
+    async def test_health_check_unnamed_views(
+        self, drawing_manager, onshape_client, sample_document_ids
+    ):
+        """Test health check warns about unnamed views."""
+        views_data = {
+            "views": [
+                {"name": "Front", "viewType": "FRONT", "scale": "1:1"},
+                {"name": "", "viewType": "TOP", "scale": "1:1"},
+            ]
+        }
+        sheets_data = {"sheets": [{"name": "Sheet1"}]}
+        onshape_client.get = AsyncMock(side_effect=[views_data, sheets_data])
+
+        result = await drawing_manager.health_check(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        assert any("lack descriptive names" in w for w in result["warnings"])
+
+    @pytest.mark.asyncio
     async def test_compare_drawings_removed_view(
         self, drawing_manager, onshape_client, sample_document_ids
     ):

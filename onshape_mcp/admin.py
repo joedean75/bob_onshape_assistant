@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     usg.set_defaults(func=cmd_usage)
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    return args.func(args)  # type: ignore[no-any-return]
 
 
 if __name__ == "__main__":

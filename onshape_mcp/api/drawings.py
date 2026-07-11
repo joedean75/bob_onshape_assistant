@@ -85,7 +85,7 @@ class DrawingManager:
             )
 
         # Check scale consistency
-        scales = {}
+        scales: dict[str, list[str]] = {}
         for v in views:
             scale = v.get("scale", "unknown")
             scales.setdefault(scale, []).append(v.get("name", "Unnamed"))

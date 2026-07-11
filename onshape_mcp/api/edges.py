@@ -102,7 +102,7 @@ class EdgeQuery:
         """
         all_edges = await self.get_edges(document_id, workspace_id, element_id)
 
-        circular_edges = []
+        circular_edges: list[str] = []
         result = all_edges.get("result", {})
 
         if not isinstance(result, dict) or "value" not in result:

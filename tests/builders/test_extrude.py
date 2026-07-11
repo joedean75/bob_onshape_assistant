@@ -96,7 +96,7 @@ class TestExtrudeBuilder:
         with pytest.raises(ValueError) as exc_info:
             extrude.build()
 
-        assert "Sketch feature ID must be set" in str(exc_info.value)
+        assert "requires a sketch_feature_id" in str(exc_info.value)
 
     def test_build_with_sketch_succeeds(self):
         """Test that build() succeeds when sketch_feature_id is set."""
@@ -232,23 +232,49 @@ class TestExtrudeBuilder:
         assert len(parameters) == 4  # entities, operationType, depth, oppositeDirection
 
     def test_zero_depth(self):
-        """Test handling zero depth."""
+        """Test that zero depth is rejected."""
         extrude = ExtrudeBuilder(sketch_feature_id="sketch1", depth=0)
 
-        result = extrude.build()
-        parameters = result["feature"]["parameters"]
-
-        depth_param = next(p for p in parameters if p["parameterId"] == "depth")
-
-        assert depth_param["value"] == 0
+        with pytest.raises(ValueError, match="positive number"):
+            extrude.build()
 
     def test_negative_depth(self):
-        """Test handling negative depth."""
+        """Test that negative depth is rejected."""
         extrude = ExtrudeBuilder(sketch_feature_id="sketch1", depth=-5.0)
+
+        with pytest.raises(ValueError, match="positive number"):
+            extrude.build()
+
+    def test_region_index_in_query_string(self):
+        """Test that region_index is included in the query string."""
+        extrude = ExtrudeBuilder(sketch_feature_id="sketch1", depth=1.0, region_index=2)
 
         result = extrude.build()
         parameters = result["feature"]["parameters"]
+        entities_param = next(p for p in parameters if p["parameterId"] == "entities")
+        query = entities_param["queries"][0]
 
-        depth_param = next(p for p in parameters if p["parameterId"] == "depth")
+        assert "qSketchRegion" in query["queryString"]
+        assert 'id + "sketch1"' in query["queryString"]
+        assert ", 2)" in query["queryString"]
 
-        assert depth_param["value"] == -5.0
+    def test_region_point_in_query_string(self):
+        """Test that region_point is converted to meters in the query string."""
+        extrude = ExtrudeBuilder(sketch_feature_id="sketch1", depth=1.0, region_point=(2.0, 3.0))
+
+        result = extrude.build()
+        parameters = result["feature"]["parameters"]
+        entities_param = next(p for p in parameters if p["parameterId"] == "entities")
+        query = entities_param["queries"][0]
+
+        assert "qSketchRegion" in query["queryString"]
+        # 2 inches = 0.0508 meters, 3 inches = 0.0762 meters
+        assert "0.0508" in query["queryString"]
+        assert "0.0762" in query["queryString"]
+
+    def test_set_region_chaining(self):
+        """Test that set_region returns self for chaining."""
+        extrude = ExtrudeBuilder(sketch_feature_id="sketch1", depth=1.0)
+        result = extrude.set_region(region_index=1)
+        assert result is extrude
+        assert extrude.region_index == 1

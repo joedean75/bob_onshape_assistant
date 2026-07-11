@@ -162,7 +162,7 @@ class MacroRecorder:
             return None
         try:
             with open(file_path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                return json.load(f)  # type: ignore[no-any-return]
         except (json.JSONDecodeError, OSError):
             return None
 

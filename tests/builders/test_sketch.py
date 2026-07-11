@@ -136,12 +136,12 @@ class TestSketchBuilder:
         assert sketch.name == "Chained"
 
     def test_build_requires_plane_id(self):
-        """Test that build() requires plane_id to be provided."""
+        """Test that build() requires plane_id or face_id to be provided."""
         sketch = SketchBuilder(name="TestSketch", plane=SketchPlane.FRONT)
         sketch.add_rectangle((0, 0), (5, 5))
 
-        # Should raise error if no plane_id provided
-        with pytest.raises(ValueError, match="plane_id must be provided"):
+        # Should raise error if no plane_id or face_id provided
+        with pytest.raises(ValueError, match="requires a plane_id or face_id"):
             sketch.build()
 
     def test_build_with_plane_id(self):
@@ -166,6 +166,26 @@ class TestSketchBuilder:
         plane_param = feature["parameters"][0]
         assert plane_param["parameterId"] == "sketchPlane"
         assert plane_param["queries"][0]["deterministicIds"] == ["test_plane_id"]
+
+    def test_build_with_face_id(self):
+        """Test that build() creates a sketch-on-face query when face_id is set."""
+        sketch = SketchBuilder(name="FaceSketch", face_id="face_abc")
+        sketch.add_circle(center=(1, 1), radius=0.5)
+
+        result = sketch.build()
+
+        feature = result["feature"]
+        plane_param = feature["parameters"][0]
+        assert plane_param["parameterId"] == "sketchPlane"
+        query = plane_param["queries"][0]
+        assert query["btType"] == "BTMIndividualQuery-138"
+        assert query["deterministicIds"] == ["face_abc"]
+
+    def test_validate_rejects_plane_id_and_face_id(self):
+        """Test that validate() rejects both plane_id and face_id together."""
+        sketch = SketchBuilder(name="Conflict", plane_id="p1", face_id="f1")
+        with pytest.raises(ValueError, match="cannot use both plane_id and face_id"):
+            sketch.build()
 
     def test_build_includes_entities_and_constraints(self):
         """Test that build() includes all entities and constraints."""

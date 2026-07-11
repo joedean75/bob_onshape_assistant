@@ -21,6 +21,7 @@ class SketchBuilder:
         name: str = "Sketch",
         plane: SketchPlane = SketchPlane.FRONT,
         plane_id: Optional[str] = None,
+        face_id: Optional[str] = None,
     ):
         """Initialize sketch builder.
 
@@ -28,13 +29,40 @@ class SketchBuilder:
             name: Name of the sketch feature
             plane: Sketch plane (Front, Top, or Right)
             plane_id: Optional deterministic plane ID (obtained via get_plane_id)
+            face_id: Optional deterministic face ID to sketch on a face
+                instead of a standard plane. Mutually exclusive with plane_id.
         """
         self.name = name
         self.plane = plane
         self.plane_id = plane_id
+        self.face_id = face_id
         self.entities: List[Dict[str, Any]] = []
         self.constraints: List[Dict[str, Any]] = []
         self._entity_counter = 0
+
+    def validate(self, plane_id: Optional[str] = None) -> None:
+        """Validate builder inputs before building.
+
+        Args:
+            plane_id: Optional plane ID supplied at build time.
+
+        Raises:
+            ValueError: If required fields are missing or inconsistent.
+        """
+        if not self.name:
+            raise ValueError("SketchBuilder requires a non-empty name")
+
+        if self.plane_id and self.face_id:
+            raise ValueError(
+                "SketchBuilder cannot use both plane_id and face_id. "
+                "Use plane_id for standard planes or face_id for sketch-on-face."
+            )
+
+        effective_plane_id = plane_id or self.plane_id
+        if not effective_plane_id and not self.face_id:
+            raise ValueError(
+                "SketchBuilder requires a plane_id or face_id. Use set_plane_id() or set_face_id()."
+            )
 
     def _generate_entity_id(self, prefix: str = "entity") -> str:
         """Generate a unique entity ID.
@@ -637,6 +665,32 @@ class SketchBuilder:
 
         return self
 
+    def set_plane_id(self, plane_id: str) -> "SketchBuilder":
+        """Set the standard plane ID for the sketch.
+
+        Args:
+            plane_id: Deterministic plane ID
+
+        Returns:
+            Self for chaining
+        """
+        self.plane_id = plane_id
+        self.face_id = None
+        return self
+
+    def set_face_id(self, face_id: str) -> "SketchBuilder":
+        """Set a face ID to sketch on an existing face.
+
+        Args:
+            face_id: Deterministic face ID
+
+        Returns:
+            Self for chaining
+        """
+        self.face_id = face_id
+        self.plane_id = None
+        return self
+
     def build(self, plane_id: Optional[str] = None) -> Dict[str, Any]:
         """Build the sketch feature JSON in BTMSketch-151 format.
 
@@ -648,14 +702,27 @@ class SketchBuilder:
             Feature definition for Onshape API in proper BTMSketch-151 format
 
         Raises:
-            ValueError: If plane_id is not provided and was not set in constructor
+            ValueError: If plane_id or face_id is not provided
         """
+        self.validate(plane_id=plane_id)
         final_plane_id = plane_id or self.plane_id
 
-        if not final_plane_id:
+        if self.face_id:
+            # Sketch on an existing face using a deterministic face ID query.
+            sketch_plane_query = {
+                "btType": "BTMIndividualQuery-138",
+                "deterministicIds": [self.face_id],
+            }
+        elif final_plane_id:
+            sketch_plane_query = {
+                "btType": "BTMIndividualQuery-138",
+                "deterministicIds": [final_plane_id],
+            }
+        else:
+            # Defensive fallback; validate() should catch this.
             raise ValueError(
-                "plane_id must be provided either in constructor or build() method. "
-                "Use PartStudioManager.get_plane_id() to obtain the correct plane ID."
+                "plane_id or face_id must be provided either in constructor or build() method. "
+                "Use PartStudioManager.get_plane_id() or a face resolver to obtain the correct ID."
             )
 
         # Build the feature in proper BTMSketch-151 format
@@ -668,12 +735,7 @@ class SketchBuilder:
                 "parameters": [
                     {
                         "btType": "BTMParameterQueryList-148",
-                        "queries": [
-                            {
-                                "btType": "BTMIndividualQuery-138",
-                                "deterministicIds": [final_plane_id],
-                            }
-                        ],
+                        "queries": [sketch_plane_query],
                         "parameterId": "sketchPlane",
                     }
                 ],

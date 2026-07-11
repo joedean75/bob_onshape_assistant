@@ -1,7 +1,9 @@
 """Part Studio management for Onshape."""
 
+import re
 from typing import Any, Dict, List, Optional
 from .client import OnshapeClient
+from ..analysis.geometry_resolver import GeometryResolver
 
 
 class PartStudioManager:
@@ -143,7 +145,7 @@ class PartStudioManager:
         """
         path = f"/api/v9/parts/d/{document_id}/w/{workspace_id}/e/{element_id}"
         response = await self.client.get(path)
-        return response
+        return response  # type: ignore[return-value]
 
     async def get_part_bounding_box(
         self, document_id: str, workspace_id: str, element_id: str, part_id: str
@@ -528,7 +530,6 @@ class PartStudioManager:
         # 4. Extract the exported feature name from the code
         # We expect the code to export a feature like:
         #   export const myFeature = defineFeature(...)
-        import re
         match = re.search(r"export\s+const\s+(\w+)\s*=\s*defineFeature", featurescript_code)
         if not match:
             raise ValueError(
@@ -598,13 +599,15 @@ class PartStudioManager:
             if similarity["match"]:
                 # Check downstream references
                 downstream_refs = self._check_downstream_references(features, i, id_a, id_b)
-                candidates.append({
-                    "feature_a": {"id": id_a, "name": feat_a.get("name", ""), "type": type_a},
-                    "feature_b": {"id": id_b, "name": feat_b.get("name", ""), "type": type_b},
-                    "similarity": similarity,
-                    "safe_to_merge": not downstream_refs,
-                    "downstream_references": downstream_refs,
-                })
+                candidates.append(
+                    {
+                        "feature_a": {"id": id_a, "name": feat_a.get("name", ""), "type": type_a},
+                        "feature_b": {"id": id_b, "name": feat_b.get("name", ""), "type": type_b},
+                        "similarity": similarity,
+                        "safe_to_merge": not downstream_refs,
+                        "downstream_references": downstream_refs,
+                    }
+                )
 
         return {
             "candidates": candidates,
@@ -641,9 +644,14 @@ class PartStudioManager:
         elif feat_type == "boolean":
             return self._compare_boolean_params(map_a, map_b)
         else:
-            return {"match": False, "reason": f"Type '{feat_type}' not supported for redundancy analysis"}
+            return {
+                "match": False,
+                "reason": f"Type '{feat_type}' not supported for redundancy analysis",
+            }
 
-    def _compare_fillet_params(self, map_a: Dict[str, Any], map_b: Dict[str, Any]) -> Dict[str, Any]:
+    def _compare_fillet_params(
+        self, map_a: Dict[str, Any], map_b: Dict[str, Any]
+    ) -> Dict[str, Any]:
         """Compare two fillet features' parameters."""
         radius_a = map_a.get("radius", {})
         radius_b = map_b.get("radius", {})
@@ -668,7 +676,9 @@ class PartStudioManager:
             "radius_b": expr_b or val_b,
         }
 
-    def _compare_chamfer_params(self, map_a: Dict[str, Any], map_b: Dict[str, Any]) -> Dict[str, Any]:
+    def _compare_chamfer_params(
+        self, map_a: Dict[str, Any], map_b: Dict[str, Any]
+    ) -> Dict[str, Any]:
         """Compare two chamfer features' parameters."""
         type_a = map_a.get("chamferType", {}).get("value", "")
         type_b = map_b.get("chamferType", {}).get("value", "")
@@ -697,7 +707,9 @@ class PartStudioManager:
             "width_b": expr_b or val_b,
         }
 
-    def _compare_extrude_params(self, map_a: Dict[str, Any], map_b: Dict[str, Any]) -> Dict[str, Any]:
+    def _compare_extrude_params(
+        self, map_a: Dict[str, Any], map_b: Dict[str, Any]
+    ) -> Dict[str, Any]:
         """Compare two extrude features' parameters."""
         depth_a = map_a.get("depth", {})
         depth_b = map_b.get("depth", {})
@@ -723,7 +735,9 @@ class PartStudioManager:
             "note": "Extrude merge requires same sketch; manual review recommended",
         }
 
-    def _compare_boolean_params(self, map_a: Dict[str, Any], map_b: Dict[str, Any]) -> Dict[str, Any]:
+    def _compare_boolean_params(
+        self, map_a: Dict[str, Any], map_b: Dict[str, Any]
+    ) -> Dict[str, Any]:
         """Compare two boolean features' parameters."""
         op_a = map_a.get("operationType", {}).get("value", "")
         op_b = map_b.get("operationType", {}).get("value", "")
@@ -751,17 +765,19 @@ class PartStudioManager:
             List of downstream references found
         """
         refs = []
-        for downstream in features[index + 2:]:
+        for downstream in features[index + 2 :]:
             down_id = downstream.get("featureId", downstream.get("id"))
             down_params = downstream.get("parameters", [])
             for param in down_params:
                 param_str = str(param)
                 if id_a in param_str or id_b in param_str:
-                    refs.append({
-                        "feature_id": down_id,
-                        "feature_name": downstream.get("name", ""),
-                        "parameter_id": param.get("parameterId", ""),
-                    })
+                    refs.append(
+                        {
+                            "feature_id": down_id,
+                            "feature_name": downstream.get("name", ""),
+                            "parameter_id": param.get("parameterId", ""),
+                        }
+                    )
                     break
         return refs
 
@@ -790,7 +806,7 @@ class PartStudioManager:
         analysis = await self.find_redundant_features(document_id, workspace_id, element_id)
         candidates = analysis.get("candidates", [])
 
-        result = {
+        result: dict[str, Any] = {
             "dry_run": dry_run,
             "analysis": analysis,
             "merged": [],
@@ -803,10 +819,12 @@ class PartStudioManager:
 
         for candidate in candidates:
             if not candidate["safe_to_merge"]:
-                result["skipped"].append({
-                    "reason": "Downstream references detected",
-                    "candidate": candidate,
-                })
+                result["skipped"].append(
+                    {
+                        "reason": "Downstream references detected",
+                        "candidate": candidate,
+                    }
+                )
                 continue
 
             feat_type = candidate["feature_a"]["type"]
@@ -818,21 +836,27 @@ class PartStudioManager:
                     await self._merge_two_features(
                         document_id, workspace_id, element_id, id_a, id_b, feat_type
                     )
-                    result["merged"].append({
-                        "type": feat_type,
-                        "feature_a": candidate["feature_a"],
-                        "feature_b": candidate["feature_b"],
-                    })
+                    result["merged"].append(
+                        {
+                            "type": feat_type,
+                            "feature_a": candidate["feature_a"],
+                            "feature_b": candidate["feature_b"],
+                        }
+                    )
                 else:
-                    result["skipped"].append({
-                        "reason": f"Automatic merge not supported for type '{feat_type}'",
-                        "candidate": candidate,
-                    })
+                    result["skipped"].append(
+                        {
+                            "reason": f"Automatic merge not supported for type '{feat_type}'",
+                            "candidate": candidate,
+                        }
+                    )
             except Exception as e:
-                result["errors"].append({
-                    "candidate": candidate,
-                    "error": str(e),
-                })
+                result["errors"].append(
+                    {
+                        "candidate": candidate,
+                        "error": str(e),
+                    }
+                )
 
         return result
 
@@ -856,7 +880,9 @@ class PartStudioManager:
             feat_type: Feature type (fillet or chamfer)
         """
         feat_keep = await self.get_feature_details(document_id, workspace_id, element_id, keep_id)
-        feat_delete = await self.get_feature_details(document_id, workspace_id, element_id, delete_id)
+        feat_delete = await self.get_feature_details(
+            document_id, workspace_id, element_id, delete_id
+        )
 
         params_keep = feat_keep.get("parameters", [])
         params_delete = feat_delete.get("parameters", [])
@@ -933,7 +959,7 @@ class PartStudioManager:
         features = result.get("features", [])
         feature_states = result.get("featureStates", {})
 
-        changes = {"renamed": [], "suppressed": []}
+        changes: dict[str, list[dict[str, Any]]] = {"renamed": [], "suppressed": []}
 
         for feat in features:
             feat_id = feat.get("featureId", feat.get("id"))
@@ -944,30 +970,46 @@ class PartStudioManager:
             # Suppress broken features
             if state == "ERROR":
                 try:
-                    await self.suppress_feature(document_id, workspace_id, element_id, feat_id, suppressed=True)
-                    changes["suppressed"].append({"id": feat_id, "name": feat_name, "reason": "ERROR state"})
+                    await self.suppress_feature(
+                        document_id, workspace_id, element_id, feat_id, suppressed=True
+                    )
+                    changes["suppressed"].append(
+                        {"id": feat_id, "name": feat_name, "reason": "ERROR state"}
+                    )
                 except Exception:
                     pass
                 continue
 
             # Rename generic names
-            generic_patterns = ["Sketch", "Extrude", "Fillet", "Chamfer", "Revolve", "Boolean", "Pattern"]
+            generic_patterns = [
+                "Sketch",
+                "Extrude",
+                "Fillet",
+                "Chamfer",
+                "Revolve",
+                "Boolean",
+                "Pattern",
+            ]
             for pattern in generic_patterns:
                 if feat_name.startswith(pattern + " ") and feat_name[len(pattern) + 1 :].isdigit():
-                    new_name = f"{pattern} {feat_name[len(pattern) + 1:]}"
+                    new_name = f"{pattern} {feat_name[len(pattern) + 1 :]}"
                     # Try to make it more descriptive
                     if pattern == "Sketch":
-                        new_name = f"Profile Sketch {feat_name[len(pattern) + 1:]}"
+                        new_name = f"Profile Sketch {feat_name[len(pattern) + 1 :]}"
                     elif pattern == "Extrude":
-                        new_name = f"Base Extrude {feat_name[len(pattern) + 1:]}"
+                        new_name = f"Base Extrude {feat_name[len(pattern) + 1 :]}"
                     elif pattern == "Fillet":
-                        new_name = f"Edge Fillet {feat_name[len(pattern) + 1:]}"
+                        new_name = f"Edge Fillet {feat_name[len(pattern) + 1 :]}"
                     elif pattern == "Chamfer":
-                        new_name = f"Edge Chamfer {feat_name[len(pattern) + 1:]}"
+                        new_name = f"Edge Chamfer {feat_name[len(pattern) + 1 :]}"
 
                     try:
-                        await self.rename_feature(document_id, workspace_id, element_id, feat_id, new_name)
-                        changes["renamed"].append({"id": feat_id, "old": feat_name, "new": new_name})
+                        await self.rename_feature(
+                            document_id, workspace_id, element_id, feat_id, new_name
+                        )
+                        changes["renamed"].append(
+                            {"id": feat_id, "old": feat_name, "new": new_name}
+                        )
                     except Exception:
                         pass
                     break
@@ -999,7 +1041,9 @@ class PartStudioManager:
         cleanup_result = await self.cleanup_feature_tree(document_id, workspace_id, element_id)
 
         # 2. Find redundant features
-        redundancy_result = await self.find_redundant_features(document_id, workspace_id, element_id)
+        redundancy_result = await self.find_redundant_features(
+            document_id, workspace_id, element_id
+        )
 
         # 3. Scan for hardcoded values that appear multiple times
         tree = await self.get_feature_tree(document_id, workspace_id, element_id)
@@ -1059,11 +1103,13 @@ class PartStudioManager:
                         "occurrences": [],
                     }
                 value_counts[key]["count"] += 1
-                value_counts[key]["occurrences"].append({
-                    "feature_id": feat_id,
-                    "feature_name": feat_name,
-                    "parameter_id": param_id,
-                })
+                value_counts[key]["occurrences"].append(
+                    {
+                        "feature_id": feat_id,
+                        "feature_name": feat_name,
+                        "parameter_id": param_id,
+                    }
+                )
 
         # Return only values that appear 2+ times, sorted by count desc
         candidates = [v for v in value_counts.values() if v["count"] >= 2]
@@ -1097,7 +1143,9 @@ class PartStudioManager:
         from .variables import VariableManager
 
         var_mgr = VariableManager(self.client)
-        await var_mgr.set_variable(document_id, workspace_id, element_id, variable_name, variable_expression)
+        await var_mgr.set_variable(
+            document_id, workspace_id, element_id, variable_name, variable_expression
+        )
 
         # Update the feature parameter to reference the variable
         # Onshape uses a special expression format for variable references
@@ -1109,7 +1157,12 @@ class PartStudioManager:
             {parameter_id: {"expression": variable_name}},
         )
 
-        return {"variable": variable_name, "expression": variable_expression, "feature": feature_id, "parameter": parameter_id}
+        return {
+            "variable": variable_name,
+            "expression": variable_expression,
+            "feature": feature_id,
+            "parameter": parameter_id,
+        }
 
     async def analyze_feature_tree(
         self,
@@ -1142,6 +1195,7 @@ class PartStudioManager:
 
         # 3. Variables
         from .variables import VariableManager
+
         var_mgr = VariableManager(self.client)
         try:
             variables = await var_mgr.get_variables(document_id, workspace_id, element_id)
@@ -1199,7 +1253,9 @@ class PartStudioManager:
         if redundancy.get("candidates"):
             warnings.append(f"{len(redundancy['candidates'])} redundant feature pair(s) found.")
         if hardcoded:
-            warnings.append(f"{len(hardcoded)} hardcoded value(s) appear multiple times — consider extracting variables.")
+            warnings.append(
+                f"{len(hardcoded)} hardcoded value(s) appear multiple times — consider extracting variables."
+            )
         if len(features) > 5 and not variables:
             warnings.append("No variables defined — consider parametrizing key dimensions.")
         if not warnings:
@@ -1244,15 +1300,15 @@ class PartStudioManager:
         Returns:
             Report of what was created
         """
-        import re
-
         desc_lower = description.lower()
 
         # Extract numeric dimensions with units
         dim_pattern = re.compile(r"(\d+(?:\.\d+)?)\s*(mm|cm|m|in|inch|inches)?")
         dims = dim_pattern.findall(description)
         if not dims:
-            raise ValueError("No dimension found in description. Please specify a size (e.g., '5mm', '0.25 in').")
+            raise ValueError(
+                "No dimension found in description. Please specify a size (e.g., '5mm', '0.25 in')."
+            )
 
         primary_dim = float(dims[0][0])
         unit = dims[0][1] or "mm"
@@ -1291,34 +1347,60 @@ class PartStudioManager:
     async def _add_hole_from_prompt(
         self, document_id, workspace_id, element_id, description, diameter, unit_str
     ) -> Dict[str, Any]:
-        """Add a hole based on parsed description."""
+        """Add a hole based on parsed description.
+
+        Resolves face references like "top face" or "largest face" using body
+        details so the hole is placed on the correct geometry.
+        """
         desc_lower = description.lower()
         radius = diameter / 2.0
-
-        # Determine plane from description
-        plane = "Top"  # default
-        if "front" in desc_lower:
-            plane = "Front"
-        elif "top" in desc_lower:
-            plane = "Top"
-        elif "right" in desc_lower:
-            plane = "Right"
 
         # Determine depth (through = full depth, else = diameter as depth)
         depth = diameter  # default blind hole depth = diameter
         if any(k in desc_lower for k in ("through", "thru", "all the way", "pass through")):
             depth = 1000.0  # large number for through-hole
 
-        # Create sketch with circle
         from ..builders.sketch import SketchBuilder
         from ..builders.extrude import ExtrudeBuilder, ExtrudeType
 
-        plane_id = await self.get_plane_id(document_id, workspace_id, element_id, plane)
-        sketch_builder = SketchBuilder(plane_id=plane_id, name="Hole Sketch")
+        resolver = GeometryResolver(self)
+
+        # Resolve face reference from description, falling back to the Top plane.
+        face_ref = self._extract_face_reference(description)
+        if face_ref:
+            try:
+                face_id = await resolver.resolve_face_id(
+                    document_id, workspace_id, element_id, face_ref
+                )
+                sketch_builder = SketchBuilder(name="Hole Sketch", face_id=face_id)
+                plane_label = f"face '{face_ref}' ({face_id})"
+            except ValueError as e:
+                # If the face reference can't be resolved, fall back to Top plane
+                # with a clear warning rather than failing outright.
+                plane_id = await self.get_plane_id(document_id, workspace_id, element_id, "Top")
+                sketch_builder = SketchBuilder(plane_id=plane_id, name="Hole Sketch")
+                plane_label = f"Top plane (face resolution failed: {e})"
+        else:
+            plane_id = await self.get_plane_id(document_id, workspace_id, element_id, "Top")
+            sketch_builder = SketchBuilder(plane_id=plane_id, name="Hole Sketch")
+            plane_label = "Top plane"
+
         sketch_builder.add_circle(center=(0, 0), radius=radius)
         sketch_data = sketch_builder.build()
         sketch_result = await self.add_feature(document_id, workspace_id, element_id, sketch_data)
-        sketch_feature_id = sketch_result.get("feature", {}).get("featureId", sketch_result.get("featureId"))
+        sketch_feature_id = sketch_result.get("feature", {}).get(
+            "featureId", sketch_result.get("featureId")
+        )
+
+        # Pre-flight: ensure the sketch reached OK state.
+        ok_ids, failed_ids = await resolver.verify_feature_state(
+            document_id, workspace_id, element_id, [sketch_feature_id]
+        )
+        if failed_ids:
+            raise ValueError(
+                f"Hole sketch {sketch_feature_id} did not reach OK state. "
+                f"Check that the sketch plane is valid."
+            )
 
         # Extrude cut
         extrude_builder = ExtrudeBuilder(
@@ -1329,15 +1411,57 @@ class PartStudioManager:
         )
         extrude_data = extrude_builder.build()
         extrude_result = await self.add_feature(document_id, workspace_id, element_id, extrude_data)
+        extrude_feature_id = extrude_result.get("feature", {}).get(
+            "featureId", extrude_result.get("featureId")
+        )
+
+        # Pre-flight: ensure the extrude reached OK state.
+        ok_ids, failed_ids = await resolver.verify_feature_state(
+            document_id, workspace_id, element_id, [extrude_feature_id]
+        )
+        if failed_ids:
+            raise ValueError(
+                f"Hole extrude {extrude_feature_id} did not reach OK state. "
+                f"Check that the hole does not intersect invalid geometry."
+            )
 
         return {
             "feature_type": "hole",
             "diameter": f"{diameter} {unit_str}",
-            "plane": plane,
+            "plane": plane_label,
             "depth_type": "through" if depth > 100 else "blind",
             "sketch_feature_id": sketch_feature_id,
-            "feature_id": extrude_result.get("feature", {}).get("featureId", extrude_result.get("featureId")),
+            "feature_id": extrude_feature_id,
         }
+
+    @staticmethod
+    def _extract_face_reference(description: str) -> Optional[str]:
+        """Extract a face description like 'top', 'largest', or 'normal +Z'.
+
+        Returns None if no recognized face reference is found.
+        """
+        desc_lower = description.lower()
+
+        # Match explicit normal direction.
+        normal_match = re.search(r"normal\s+([+-][xyz])", desc_lower)
+        if normal_match:
+            return f"normal {normal_match.group(1).upper()}"
+
+        # Match direction + optional 'face'.
+        direction_pattern = re.compile(
+            r"\b(top|bottom|front|back|left|right|up|down|forward|rear)\b(?:\s*face)?"
+        )
+        match = direction_pattern.search(desc_lower)
+        if match:
+            return match.group(1)
+
+        # Match size-based selectors.
+        if "largest" in desc_lower:
+            return "largest"
+        if "smallest" in desc_lower:
+            return "smallest"
+
+        return None
 
     async def _add_fillet_from_prompt(
         self, document_id, workspace_id, element_id, radius, unit_str
@@ -1408,7 +1532,9 @@ class PartStudioManager:
         elif unit_str == "m":
             dist_in = distance * 39.37
 
-        chamfer_builder = ChamferBuilder(name="Chamfer", distance=dist_in, chamfer_type=ChamferType.EQUAL_OFFSETS)
+        chamfer_builder = ChamferBuilder(
+            name="Chamfer", distance=dist_in, chamfer_type=ChamferType.EQUAL_OFFSETS
+        )
         for eid in edge_ids:
             chamfer_builder.add_edge(eid)
         chamfer_data = chamfer_builder.build()
@@ -1461,11 +1587,10 @@ class PartStudioManager:
             return results;
         }}'''
 
-        path = (
-            f"/api/v8/partstudios/d/{document_id}/w/{workspace_id}"
-            f"/e/{element_id}/featurescript"
+        path = f"/api/v8/partstudios/d/{document_id}/w/{workspace_id}/e/{element_id}/featurescript"
+        face_result = await self.client.post(
+            path, params={"rollbackBarIndex": -1}, data={"script": script}
         )
-        face_result = await self.client.post(path, params={"rollbackBarIndex": -1}, data={"script": script})
 
         faces = []
         if isinstance(face_result, dict):
@@ -1474,7 +1599,9 @@ class PartStudioManager:
                 faces = result_data.get("value", [])
 
         if not faces:
-            raise ValueError(f"No faces found for feature {source_feature_id}. Make sure the feature exists and has faces.")
+            raise ValueError(
+                f"No faces found for feature {source_feature_id}. Make sure the feature exists and has faces."
+            )
 
         # Select the largest face as the sketch plane
         largest_face = max(faces, key=lambda f: f.get("area", 0))
@@ -1542,7 +1669,10 @@ class PartStudioManager:
                         "btType": "BTMParameterQueryList-148",
                         "parameterId": "features",
                         "queries": [
-                            {"btType": "BTMIndividualQuery-138", "query": f"qCreatedBy(makeId('{fid}'))"}
+                            {
+                                "btType": "BTMIndividualQuery-138",
+                                "query": f"qCreatedBy(makeId('{fid}'))",
+                            }
                             for fid in feature_ids
                         ],
                     }

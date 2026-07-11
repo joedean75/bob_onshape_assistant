@@ -346,7 +346,7 @@ class AssemblyManager:
             parts[key]["instance_ids"].append(inst.get("id", ""))
 
         # Fetch mass properties for each unique Part Studio
-        studio_metadata: Dict[str, Dict[str, Any]] = {}
+        studio_metadata: Dict[str, Optional[Dict[str, Any]]] = {}
         for key, part in parts.items():
             studio_key = f"{part['document_id']}/{part['element_id']}"
             if studio_key not in studio_metadata and part["element_id"]:

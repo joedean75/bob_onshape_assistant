@@ -69,7 +69,7 @@ class AuditLogger:
         Returns:
             List of audit log entries, newest first
         """
-        entries = []
+        entries: list[dict[str, Any]] = []
         if not self.log_file.exists():
             return entries
 

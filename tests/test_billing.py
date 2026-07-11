@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -38,6 +39,16 @@ def stripe_env(monkeypatch):
     bill.STRIPE_SUCCESS_URL = "http://localhost:3000/success"
     bill.STRIPE_CANCEL_URL = "http://localhost:3000/cancel"
     bill.PRICE_TO_TIER = {"price_pro_123": "pro", "price_team_456": "team"}
+
+
+class TestModuleReload:
+    def test_price_to_tier_populated_on_reload(self, monkeypatch):
+        """Test that PRICE_TO_TIER is populated when env vars are set."""
+        monkeypatch.setenv("STRIPE_PRICE_PRO", "price_pro_test")
+        monkeypatch.setenv("STRIPE_PRICE_TEAM", "price_team_test")
+        importlib.reload(bill)
+        assert bill.PRICE_TO_TIER.get("price_pro_test") == "pro"
+        assert bill.PRICE_TO_TIER.get("price_team_test") == "team"
 
 
 class TestTierToPriceId:

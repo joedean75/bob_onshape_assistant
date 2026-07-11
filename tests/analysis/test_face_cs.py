@@ -115,14 +115,53 @@ class TestExtractMCCoordinateSystem:
         cs = extract_mc_coordinate_system(assembly_data, "anything")
         assert cs is None
 
-    def test_returns_none_when_feature_has_no_matedCS(self):
+    def test_skips_non_matching_mateConnectors(self):
         assembly_data = {
             "rootAssembly": {
-                "features": [
-                    {"featureId": "mc_no_cs", "name": "test"}
-                ]
+                "features": [],
+                "mateConnectors": [
+                    {
+                        "featureId": "other_mc",
+                        "matedCS": {
+                            "origin": [0, 0, 0],
+                            "xAxis": [1, 0, 0],
+                            "yAxis": [0, 1, 0],
+                            "zAxis": [0, 0, 1],
+                        },
+                    },
+                    {
+                        "featureId": "target_mc",
+                        "matedCS": {
+                            "origin": [0.0254, 0, 0],
+                            "xAxis": [1, 0, 0],
+                            "yAxis": [0, 1, 0],
+                            "zAxis": [0, 0, 1],
+                        },
+                    },
+                ],
             }
         }
+        cs = extract_mc_coordinate_system(assembly_data, "target_mc")
+        assert cs is not None
+        assert cs.origin_inches == (1.0, 0.0, 0.0)
+
+    def test_mateConnector_match_but_no_matedCS_returns_none(self):
+        assembly_data = {
+            "rootAssembly": {
+                "features": [],
+                "mateConnectors": [
+                    {
+                        "featureId": "mc_no_cs",
+                        # no matedCS field
+                    }
+                ],
+            }
+        }
+        cs = extract_mc_coordinate_system(assembly_data, "mc_no_cs")
+        assert cs is None
+
+    def test_returns_none_when_feature_has_no_matedCS(self):
+        assembly_data = {"rootAssembly": {"features": [{"featureId": "mc_no_cs", "name": "test"}]}}
         cs = extract_mc_coordinate_system(assembly_data, "mc_no_cs")
         assert cs is None
 
@@ -182,9 +221,7 @@ class TestQueryFaceCoordinateSystem:
     @pytest.mark.asyncio
     async def test_creates_reads_deletes(self):
         manager = AsyncMock()
-        manager.add_feature.return_value = {
-            "feature": {"featureId": "temp_mc_id"}
-        }
+        manager.add_feature.return_value = {"feature": {"featureId": "temp_mc_id"}}
         manager.get_assembly_definition.return_value = {
             "rootAssembly": {
                 "features": [
@@ -222,9 +259,7 @@ class TestQueryFaceCoordinateSystem:
     @pytest.mark.asyncio
     async def test_passes_correct_params_to_get_assembly(self):
         manager = AsyncMock()
-        manager.add_feature.return_value = {
-            "feature": {"featureId": "temp_id"}
-        }
+        manager.add_feature.return_value = {"feature": {"featureId": "temp_id"}}
         manager.get_assembly_definition.return_value = {
             "rootAssembly": {
                 "features": [
@@ -242,9 +277,7 @@ class TestQueryFaceCoordinateSystem:
         }
         manager.delete_feature.return_value = {}
 
-        await query_face_coordinate_system(
-            manager, "d", "w", "e", "i", "face"
-        )
+        await query_face_coordinate_system(manager, "d", "w", "e", "i", "face")
 
         call_args = manager.get_assembly_definition.call_args
         assert call_args[1]["params"]["includeMateFeatures"] is True
@@ -253,19 +286,13 @@ class TestQueryFaceCoordinateSystem:
     @pytest.mark.asyncio
     async def test_cleanup_on_extraction_failure(self):
         manager = AsyncMock()
-        manager.add_feature.return_value = {
-            "feature": {"featureId": "temp_mc"}
-        }
+        manager.add_feature.return_value = {"feature": {"featureId": "temp_mc"}}
         # Return data that doesn't contain the MC's coordinate system
-        manager.get_assembly_definition.return_value = {
-            "rootAssembly": {"features": []}
-        }
+        manager.get_assembly_definition.return_value = {"rootAssembly": {"features": []}}
         manager.delete_feature.return_value = {}
 
         with pytest.raises(RuntimeError, match="Could not find resolved coordinate system"):
-            await query_face_coordinate_system(
-                manager, "d", "w", "e", "i", "face"
-            )
+            await query_face_coordinate_system(manager, "d", "w", "e", "i", "face")
 
         # Verify cleanup still happened
         manager.delete_feature.assert_called_once_with("d", "w", "e", "temp_mc")
@@ -273,16 +300,12 @@ class TestQueryFaceCoordinateSystem:
     @pytest.mark.asyncio
     async def test_cleanup_on_api_error(self):
         manager = AsyncMock()
-        manager.add_feature.return_value = {
-            "feature": {"featureId": "temp_mc"}
-        }
+        manager.add_feature.return_value = {"feature": {"featureId": "temp_mc"}}
         manager.get_assembly_definition.side_effect = Exception("API error")
         manager.delete_feature.return_value = {}
 
         with pytest.raises(Exception, match="API error"):
-            await query_face_coordinate_system(
-                manager, "d", "w", "e", "i", "face"
-            )
+            await query_face_coordinate_system(manager, "d", "w", "e", "i", "face")
 
         # Verify cleanup still happened despite the error
         manager.delete_feature.assert_called_once_with("d", "w", "e", "temp_mc")
@@ -293,16 +316,12 @@ class TestQueryFaceCoordinateSystem:
         manager.add_feature.return_value = {"feature": {}}
 
         with pytest.raises(RuntimeError, match="Failed to create temporary mate connector"):
-            await query_face_coordinate_system(
-                manager, "d", "w", "e", "i", "face"
-            )
+            await query_face_coordinate_system(manager, "d", "w", "e", "i", "face")
 
     @pytest.mark.asyncio
     async def test_delete_failure_is_logged_not_raised(self):
         manager = AsyncMock()
-        manager.add_feature.return_value = {
-            "feature": {"featureId": "temp_mc"}
-        }
+        manager.add_feature.return_value = {"feature": {"featureId": "temp_mc"}}
         manager.get_assembly_definition.return_value = {
             "rootAssembly": {
                 "features": [
@@ -321,8 +340,20 @@ class TestQueryFaceCoordinateSystem:
         manager.delete_feature.side_effect = Exception("Delete failed")
 
         # Should NOT raise - delete failure is logged as warning
-        cs = await query_face_coordinate_system(
-            manager, "d", "w", "e", "i", "face"
-        )
+        cs = await query_face_coordinate_system(manager, "d", "w", "e", "i", "face")
         assert cs is not None
         assert cs.z_axis == (0.0, 0.0, 1.0)
+
+    @pytest.mark.asyncio
+    async def test_missing_instance_id_raises(self):
+        manager = AsyncMock()
+        with pytest.raises(ValueError, match="instance_id"):
+            await query_face_coordinate_system(manager, "d", "w", "e", "", "face")
+        manager.add_feature.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_missing_face_id_raises(self):
+        manager = AsyncMock()
+        with pytest.raises(ValueError, match="face_id"):
+            await query_face_coordinate_system(manager, "d", "w", "e", "i", "")
+        manager.add_feature.assert_not_called()

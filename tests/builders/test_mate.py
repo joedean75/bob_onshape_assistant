@@ -39,9 +39,7 @@ class TestMateConnectorBuilder:
         assert mc._transform_enabled is False
 
     def test_initialization_with_custom_values(self):
-        mc = MateConnectorBuilder(
-            name="MC1", face_id="JHW", occurrence_path=["inst1"]
-        )
+        mc = MateConnectorBuilder(name="MC1", face_id="JHW", occurrence_path=["inst1"])
         assert mc.name == "MC1"
         assert mc.face_id == "JHW"
         assert mc.occurrence_path == ["inst1"]
@@ -112,9 +110,7 @@ class TestMateConnectorBuilder:
         assert mc._secondary_axis_type == "PLUS_Y"
 
     def test_build_structure(self):
-        mc = MateConnectorBuilder(
-            name="TestMC", face_id="JHW", occurrence_path=["inst1"]
-        )
+        mc = MateConnectorBuilder(name="TestMC", face_id="JHW", occurrence_path=["inst1"])
         result = mc.build()
 
         assert "feature" in result
@@ -148,23 +144,15 @@ class TestMateConnectorBuilder:
         assert query["path"] == ["inst1"]
         assert query["deterministicIds"] == ["JHW"]
 
-    def test_build_without_face_id(self):
+    def test_build_without_face_id_raises(self):
         mc = MateConnectorBuilder(occurrence_path=["inst1"])
-        result = mc.build()
-        params = result["feature"]["parameters"]
+        with pytest.raises(ValueError, match="face_id"):
+            mc.build()
 
-        origin_query = next(p for p in params if p["parameterId"] == "originQuery")
-        query = origin_query["queries"][0]
-        assert query["deterministicIds"] == []
-
-    def test_build_without_occurrence_path(self):
+    def test_build_without_occurrence_path_raises(self):
         mc = MateConnectorBuilder(face_id="JHW")
-        result = mc.build()
-        params = result["feature"]["parameters"]
-
-        origin_query = next(p for p in params if p["parameterId"] == "originQuery")
-        query = origin_query["queries"][0]
-        assert query["path"] == []
+        with pytest.raises(ValueError, match="occurrence_path"):
+            mc.build()
 
     def test_build_default_no_flip_or_secondary(self):
         mc = MateConnectorBuilder(face_id="JHW", occurrence_path=["inst1"])
@@ -287,6 +275,8 @@ class TestMateBuilder:
     def test_build_mate_type_parameter(self):
         for mt in MateType:
             mb = MateBuilder(mate_type=mt)
+            mb.set_first_connector("mc_a")
+            mb.set_second_connector("mc_b")
             result = mb.build()
             params = result["feature"]["parameters"]
             type_param = next(p for p in params if p["parameterId"] == "mateType")
@@ -299,9 +289,7 @@ class TestMateBuilder:
         result = mb.build()
         params = result["feature"]["parameters"]
 
-        connector_list = next(
-            p for p in params if p["parameterId"] == "mateConnectorsQuery"
-        )
+        connector_list = next(p for p in params if p["parameterId"] == "mateConnectorsQuery")
         assert connector_list["btType"] == "BTMParameterQueryWithOccurrenceList-67"
         assert len(connector_list["queries"]) == 2
 
@@ -323,10 +311,22 @@ class TestBuildTransformMatrix:
     def test_identity_transform(self):
         matrix = build_transform_matrix()
         expected = [
-            1.0, 0.0, 0.0, 0.0,
-            0.0, 1.0, 0.0, 0.0,
-            0.0, 0.0, 1.0, 0.0,
-            0.0, 0.0, 0.0, 1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
         ]
         for actual, exp in zip(matrix, expected):
             assert abs(actual - exp) < 1e-10
@@ -440,16 +440,58 @@ class TestMateBuilderLimits:
         assert f"{0 * 0.0254} m" in min_param["expression"]
         assert f"{12.0 * 0.0254} m" in max_param["expression"]
 
-    def test_build_fastened_with_limits_no_crash(self):
-        """Fastened mates don't have limits, but setting them should not crash."""
+    def test_build_fastened_with_limits_raises(self):
+        """Fastened mates don't support limits."""
         mb = MateBuilder(mate_type=MateType.FASTENED)
         mb.set_first_connector("mc_a")
         mb.set_second_connector("mc_b")
         mb.set_limits(0, 10)
-        result = mb.build()
-        params = result["feature"]["parameters"]
-        param_ids = [p["parameterId"] for p in params]
-        # limitsEnabled is added but no limit value params for FASTENED
-        assert "limitsEnabled" in param_ids
-        assert "limitZMin" not in param_ids
-        assert "limitAxialZMin" not in param_ids
+        with pytest.raises(ValueError, match="Limits are not supported for FASTENED"):
+            mb.build()
+
+    def test_validate_raises_for_missing_first_connector(self):
+        mb = MateBuilder()
+        mb.set_second_connector("mc_b")
+        with pytest.raises(ValueError, match="first mate connector"):
+            mb.validate()
+
+    def test_validate_raises_for_missing_second_connector(self):
+        mb = MateBuilder()
+        mb.set_first_connector("mc_a")
+        with pytest.raises(ValueError, match="second mate connector"):
+            mb.validate()
+
+    def test_validate_raises_for_incomplete_limits(self):
+        mb = MateBuilder()
+        mb.set_first_connector("mc_a")
+        mb.set_second_connector("mc_b")
+        mb.min_limit = 0
+        with pytest.raises(ValueError, match="both min_limit and max_limit"):
+            mb.validate()
+
+    def test_validate_raises_for_swapped_limits(self):
+        mb = MateBuilder(mate_type=MateType.SLIDER)
+        mb.set_first_connector("mc_a")
+        mb.set_second_connector("mc_b")
+        mb.set_limits(10, 0)
+        with pytest.raises(ValueError, match="min_limit"):
+            mb.validate()
+
+
+class TestMateConnectorBuilderValidation:
+    """Test MateConnectorBuilder validation."""
+
+    def test_validate_raises_for_missing_face_id(self):
+        mc = MateConnectorBuilder(occurrence_path=["inst1"])
+        with pytest.raises(ValueError, match="face_id"):
+            mc.validate()
+
+    def test_validate_raises_for_missing_occurrence_path(self):
+        mc = MateConnectorBuilder(face_id="JHW")
+        with pytest.raises(ValueError, match="occurrence_path"):
+            mc.validate()
+
+    def test_build_calls_validate(self):
+        mc = MateConnectorBuilder()
+        with pytest.raises(ValueError, match="face_id"):
+            mc.build()

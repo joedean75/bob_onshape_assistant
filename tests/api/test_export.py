@@ -122,3 +122,78 @@ class TestExportManager:
         call_args = onshape_client.get.call_args
         path = call_args[0][0]
         assert translation_id in path
+
+    @pytest.mark.asyncio
+    async def test_import_file_success(self, export_manager, onshape_client, sample_document_ids):
+        """Test importing a file."""
+        export_manager.upload_blob = AsyncMock(return_value={"id": "blob_123"})
+        onshape_client.post = AsyncMock(return_value={"id": "trans_123"})
+
+        result = await export_manager.import_file(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            "/tmp/test.step",
+            "STEP",
+        )
+
+        assert result["id"] == "trans_123"
+        call_args = onshape_client.post.call_args[1]["data"]
+        assert call_args["blobElementId"] == "blob_123"
+        assert call_args["formatName"] == "STEP"
+
+    @pytest.mark.asyncio
+    async def test_import_file_unsupported_format(self, export_manager, onshape_client, sample_document_ids):
+        """Test importing with unsupported format raises ValueError."""
+        with pytest.raises(ValueError, match="Unsupported import format"):
+            await export_manager.import_file(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                "/tmp/test.xyz",
+                "XYZ",
+            )
+
+    @pytest.mark.asyncio
+    async def test_import_file_missing_blob_id(self, export_manager, onshape_client, sample_document_ids):
+        """Test import_file raises when blob upload returns no element ID."""
+        export_manager.upload_blob = AsyncMock(return_value={})
+
+        with pytest.raises(RuntimeError, match="no blob element ID"):
+            await export_manager.import_file(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                "/tmp/test.step",
+                "STEP",
+            )
+
+    @pytest.mark.asyncio
+    async def test_upload_blob(self, export_manager, onshape_client, sample_document_ids):
+        """Test upload_blob calls post_multipart with correct path."""
+        onshape_client.post_multipart = AsyncMock(return_value={"id": "blob_123"})
+
+        result = await export_manager.upload_blob(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            "/tmp/test.step",
+        )
+
+        assert result["id"] == "blob_123"
+        path = onshape_client.post_multipart.call_args[0][0]
+        assert "/blobelements/" in path
+
+    @pytest.mark.asyncio
+    async def test_import_file_with_destination(self, export_manager, onshape_client, sample_document_ids):
+        """Test import_file passes destination_element_id."""
+        export_manager.upload_blob = AsyncMock(return_value={"id": "blob_123"})
+        onshape_client.post = AsyncMock(return_value={"id": "trans_123"})
+
+        result = await export_manager.import_file(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            "/tmp/test.step",
+            "STEP",
+            destination_element_id="dest_elem_456",
+        )
+
+        assert result["id"] == "trans_123"
+        call_args = onshape_client.post.call_args[1]["data"]
+        assert call_args["destinationElementId"] == "dest_elem_456"

@@ -107,8 +107,12 @@ def get_world_aabb(local_bbox: BoundingBox, transform: List[float]) -> BoundingB
     zs = [p[2] for p in transformed]
 
     return BoundingBox(
-        low_x=min(xs), low_y=min(ys), low_z=min(zs),
-        high_x=max(xs), high_y=max(ys), high_z=max(zs),
+        low_x=min(xs),
+        low_y=min(ys),
+        low_z=min(zs),
+        high_x=max(xs),
+        high_y=max(ys),
+        high_z=max(zs),
     )
 
 
@@ -186,6 +190,11 @@ async def check_assembly_interference(
         if inst.get("type") != "Part" or inst.get("suppressed", False):
             continue
 
+        inst_id = inst.get("id")
+        if not inst_id:
+            logger.warning("Skipping instance without an ID")
+            continue
+
         inst_doc_id = inst.get("documentId", document_id)
         inst_elem_id = inst.get("elementId")
         inst_part_id = inst.get("partId")
@@ -201,26 +210,35 @@ async def check_assembly_interference(
                 )
                 bbox_cache[cache_key] = BoundingBox.from_api_response(bbox_data)
             except Exception as e:
-                logger.warning(f"Could not get bbox for part {inst_part_id}: {e}")
+                logger.warning(
+                    f"Could not get bbox for instance {inst_id} (part {inst_part_id}): {e}"
+                )
 
     # Compute world-space AABBs
-    identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    identity: list[float] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
     world_bboxes: List[Tuple[Dict[str, Any], BoundingBox]] = []
 
     for inst in instances:
         if inst.get("type") != "Part" or inst.get("suppressed", False):
             continue
 
+        inst_id = inst.get("id")
+        if not inst_id:
+            continue
+
         inst_doc_id = inst.get("documentId", document_id)
         inst_elem_id = inst.get("elementId")
         inst_part_id = inst.get("partId")
+        if not inst_elem_id or not inst_part_id:
+            continue
+
         cache_key = (inst_doc_id, inst_elem_id, inst_part_id)
 
         if cache_key not in bbox_cache:
             continue
 
         local_bbox = bbox_cache[cache_key]
-        transform = occurrence_transforms.get(inst["id"], identity)
+        transform = occurrence_transforms.get(inst_id, identity)
         world_bbox = get_world_aabb(local_bbox, transform)
         world_bboxes.append((inst, world_bbox))
 
@@ -275,10 +293,7 @@ def format_interference_result(result: InterferenceResult) -> str:
             lines.append(f"Warning: {w}")
         lines.append("")
 
-    lines.append(
-        f"Checked {result.total_instances} instances "
-        f"({result.total_pairs_checked} pairs)"
-    )
+    lines.append(f"Checked {result.total_instances} instances ({result.total_pairs_checked} pairs)")
     lines.append("")
 
     if not result.overlaps:
@@ -287,31 +302,23 @@ def format_interference_result(result: InterferenceResult) -> str:
         lines.append(f"FOUND {len(result.overlaps)} OVERLAP(S):")
         lines.append("")
         for i, ov in enumerate(result.overlaps, 1):
+            lines.append(f'Overlap {i}: "{ov.instance_a_name}" and "{ov.instance_b_name}"')
             lines.append(
-                f'Overlap {i}: "{ov.instance_a_name}" and "{ov.instance_b_name}"'
+                f'  Penetration: X={ov.overlap_x_inches:.3f}", '
+                f'Y={ov.overlap_y_inches:.3f}", '
+                f'Z={ov.overlap_z_inches:.3f}"'
             )
-            lines.append(
-                f"  Penetration: X={ov.overlap_x_inches:.3f}\", "
-                f"Y={ov.overlap_y_inches:.3f}\", "
-                f"Z={ov.overlap_z_inches:.3f}\""
-            )
-            lines.append(
-                f"  Overlap volume: {ov.overlap_volume_cubic_inches:.3f} cubic inches"
-            )
+            lines.append(f"  Overlap volume: {ov.overlap_volume_cubic_inches:.3f} cubic inches")
 
             # Suggest fix along axis with smallest overlap
-            min_val = min(
-                ov.overlap_x_inches, ov.overlap_y_inches, ov.overlap_z_inches
-            )
+            min_val = min(ov.overlap_x_inches, ov.overlap_y_inches, ov.overlap_z_inches)
             if min_val == ov.overlap_x_inches:
                 axis = "X"
             elif min_val == ov.overlap_y_inches:
                 axis = "Y"
             else:
                 axis = "Z"
-            lines.append(
-                f"  Suggestion: Move one part {min_val:.3f}\" along {axis} to resolve"
-            )
+            lines.append(f'  Suggestion: Move one part {min_val:.3f}" along {axis} to resolve')
             lines.append("")
 
     lines.append("")

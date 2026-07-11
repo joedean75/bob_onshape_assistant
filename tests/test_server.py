@@ -15,7 +15,10 @@ class TestExtractOffsets:
     """Test the _extract_offsets helper."""
 
     def test_all_zero_returns_none(self):
-        assert _extract_offsets({"firstOffsetX": 0, "firstOffsetY": 0, "firstOffsetZ": 0}, "first") is None
+        assert (
+            _extract_offsets({"firstOffsetX": 0, "firstOffsetY": 0, "firstOffsetZ": 0}, "first")
+            is None
+        )
 
     def test_missing_keys_returns_none(self):
         assert _extract_offsets({}, "first") is None
@@ -169,9 +172,11 @@ class TestCreateSketchRectangle:
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
-    async def test_create_sketch_rectangle_success(self, mock_partstudio):
+    @patch("onshape_mcp.server.geometry_resolver")
+    async def test_create_sketch_rectangle_success(self, mock_resolver, mock_partstudio):
         """Test successful sketch rectangle creation."""
-        mock_partstudio.get_plane_id = AsyncMock(return_value="plane123")
+        mock_resolver.resolve_plane_id = AsyncMock(return_value="plane123")
+        mock_resolver.verify_feature_state = AsyncMock(return_value=(["feature123"], []))
         mock_partstudio.add_feature = AsyncMock(
             return_value={"feature": {"featureId": "feature123"}}
         )
@@ -194,14 +199,16 @@ class TestCreateSketchRectangle:
         assert "TestSketch" in result[0].text
         assert "feature123" in result[0].text
 
-        mock_partstudio.get_plane_id.assert_called_once()
+        mock_resolver.resolve_plane_id.assert_called_once()
         mock_partstudio.add_feature.assert_called_once()
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
-    async def test_create_sketch_rectangle_with_variables(self, mock_partstudio):
+    @patch("onshape_mcp.server.geometry_resolver")
+    async def test_create_sketch_rectangle_with_variables(self, mock_resolver, mock_partstudio):
         """Test sketch creation with variable references."""
-        mock_partstudio.get_plane_id = AsyncMock(return_value="plane123")
+        mock_resolver.resolve_plane_id = AsyncMock(return_value="plane123")
+        mock_resolver.verify_feature_state = AsyncMock(return_value=(["feature123"], []))
         mock_partstudio.add_feature = AsyncMock(
             return_value={"feature": {"featureId": "feature123"}}
         )
@@ -224,9 +231,10 @@ class TestCreateSketchRectangle:
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
-    async def test_create_sketch_rectangle_error_handling(self, mock_partstudio):
+    @patch("onshape_mcp.server.geometry_resolver")
+    async def test_create_sketch_rectangle_error_handling(self, mock_resolver, mock_partstudio):
         """Test error handling in sketch creation."""
-        mock_partstudio.get_plane_id = AsyncMock(side_effect=Exception("API Error"))
+        mock_resolver.resolve_plane_id = AsyncMock(side_effect=Exception("API Error"))
 
         arguments = {
             "documentId": "doc123",
@@ -244,9 +252,11 @@ class TestCreateSketchRectangle:
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
-    async def test_create_sketch_rectangle_default_plane(self, mock_partstudio):
+    @patch("onshape_mcp.server.geometry_resolver")
+    async def test_create_sketch_rectangle_default_plane(self, mock_resolver, mock_partstudio):
         """Test sketch creation with default plane."""
-        mock_partstudio.get_plane_id = AsyncMock(return_value="plane123")
+        mock_resolver.resolve_plane_id = AsyncMock(return_value="plane123")
+        mock_resolver.verify_feature_state = AsyncMock(return_value=(["feature123"], []))
         mock_partstudio.add_feature = AsyncMock(
             return_value={"feature": {"featureId": "feature123"}}
         )
@@ -263,8 +273,8 @@ class TestCreateSketchRectangle:
 
         assert isinstance(result, list)
         # Should use default "Front" plane
-        mock_partstudio.get_plane_id.assert_called_once()
-        call_args = mock_partstudio.get_plane_id.call_args
+        mock_resolver.resolve_plane_id.assert_called_once()
+        call_args = mock_resolver.resolve_plane_id.call_args
         assert call_args[0][3] == "Front"  # plane_name argument
 
 
@@ -273,8 +283,14 @@ class TestCreateExtrude:
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
-    async def test_create_extrude_success(self, mock_partstudio):
+    @patch("onshape_mcp.server.geometry_resolver")
+    async def test_create_extrude_success(self, mock_resolver, mock_partstudio):
         """Test successful extrude creation."""
+        mock_resolver.resolve_sketch_feature_id = AsyncMock(return_value="sketch123")
+        mock_resolver.validate_feature_exists = AsyncMock(return_value={})
+        mock_resolver.verify_feature_state = AsyncMock(
+            return_value=(["sketch123", "extrude123"], [])
+        )
         mock_partstudio.add_feature = AsyncMock(return_value={"featureId": "extrude123"})
 
         arguments = {
@@ -295,8 +311,14 @@ class TestCreateExtrude:
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
-    async def test_create_extrude_with_variable_depth(self, mock_partstudio):
+    @patch("onshape_mcp.server.geometry_resolver")
+    async def test_create_extrude_with_variable_depth(self, mock_resolver, mock_partstudio):
         """Test extrude creation with variable depth."""
+        mock_resolver.resolve_sketch_feature_id = AsyncMock(return_value="sketch123")
+        mock_resolver.validate_feature_exists = AsyncMock(return_value={})
+        mock_resolver.verify_feature_state = AsyncMock(
+            return_value=(["sketch123", "extrude123"], [])
+        )
         mock_partstudio.add_feature = AsyncMock(return_value={"featureId": "extrude123"})
 
         arguments = {
@@ -315,8 +337,14 @@ class TestCreateExtrude:
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
-    async def test_create_extrude_with_operation_type(self, mock_partstudio):
+    @patch("onshape_mcp.server.geometry_resolver")
+    async def test_create_extrude_with_operation_type(self, mock_resolver, mock_partstudio):
         """Test extrude creation with different operation types."""
+        mock_resolver.resolve_sketch_feature_id = AsyncMock(return_value="sketch123")
+        mock_resolver.validate_feature_exists = AsyncMock(return_value={})
+        mock_resolver.verify_feature_state = AsyncMock(
+            return_value=(["sketch123", "extrude123"], [])
+        )
         mock_partstudio.add_feature = AsyncMock(return_value={"featureId": "extrude123"})
 
         for op_type in ["NEW", "ADD", "REMOVE", "INTERSECT"]:
@@ -335,8 +363,14 @@ class TestCreateExtrude:
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
-    async def test_create_extrude_http_error(self, mock_partstudio):
+    @patch("onshape_mcp.server.geometry_resolver")
+    async def test_create_extrude_http_error(self, mock_resolver, mock_partstudio):
         """Test extrude creation with HTTP error."""
+        mock_resolver.resolve_sketch_feature_id = AsyncMock(return_value="sketch123")
+        mock_resolver.validate_feature_exists = AsyncMock(return_value={})
+        mock_resolver.verify_feature_state = AsyncMock(
+            return_value=(["sketch123", "extrude123"], [])
+        )
         mock_response = Mock()
         mock_response.status_code = 404
         mock_response.text = "Sketch not found"
@@ -377,8 +411,14 @@ class TestCreateExtrude:
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
-    async def test_create_extrude_value_error(self, mock_partstudio):
+    @patch("onshape_mcp.server.geometry_resolver")
+    async def test_create_extrude_value_error(self, mock_resolver, mock_partstudio):
         """Test extrude creation with value error."""
+        mock_resolver.resolve_sketch_feature_id = AsyncMock(return_value="sketch123")
+        mock_resolver.validate_feature_exists = AsyncMock(return_value={})
+        mock_resolver.verify_feature_state = AsyncMock(
+            return_value=(["sketch123", "extrude123"], [])
+        )
         mock_partstudio.add_feature = AsyncMock(side_effect=ValueError("Invalid depth"))
 
         arguments = {
@@ -571,6 +611,7 @@ class TestDocumentOperations:
     async def test_list_documents_success(self, mock_document_manager):
         """Test successful document listing."""
         from datetime import datetime
+
         mock_docs = [
             DocumentInfo(
                 id="doc1",
@@ -621,6 +662,7 @@ class TestDocumentOperations:
     async def test_search_documents_success(self, mock_document_manager):
         """Test successful document search."""
         from datetime import datetime
+
         mock_docs = [
             DocumentInfo(
                 id="doc1",
@@ -644,6 +686,7 @@ class TestDocumentOperations:
     async def test_get_document_success(self, mock_document_manager):
         """Test successful document retrieval."""
         from datetime import datetime
+
         mock_doc = DocumentInfo(
             id="doc123",
             name="Test Document",
@@ -665,6 +708,7 @@ class TestDocumentOperations:
     async def test_get_document_summary_success(self, mock_document_manager):
         """Test successful document summary retrieval."""
         from datetime import datetime
+
         # get_document_summary returns a structured dict with document and workspace details
         mock_summary = {
             "document": DocumentInfo(
@@ -911,9 +955,7 @@ class TestCreateDocumentTool:
         mock_response.status_code = 403
         mock_response.text = "Forbidden"
         mock_document_manager.create_document = AsyncMock(
-            side_effect=httpx.HTTPStatusError(
-                "Forbidden", request=Mock(), response=mock_response
-            )
+            side_effect=httpx.HTTPStatusError("Forbidden", request=Mock(), response=mock_response)
         )
 
         arguments = {"name": "Forbidden Doc"}
@@ -928,9 +970,7 @@ class TestCreateDocumentTool:
     @patch("onshape_mcp.server.document_manager")
     async def test_create_document_generic_error(self, mock_document_manager):
         """Test document creation with generic error."""
-        mock_document_manager.create_document = AsyncMock(
-            side_effect=Exception("Unexpected error")
-        )
+        mock_document_manager.create_document = AsyncMock(side_effect=Exception("Unexpected error"))
 
         arguments = {"name": "Error Doc"}
 
@@ -973,9 +1013,7 @@ class TestCreatePartStudioTool:
         mock_response.status_code = 404
         mock_response.text = "Document not found"
         mock_partstudio.create_part_studio = AsyncMock(
-            side_effect=httpx.HTTPStatusError(
-                "Not Found", request=Mock(), response=mock_response
-            )
+            side_effect=httpx.HTTPStatusError("Not Found", request=Mock(), response=mock_response)
         )
 
         arguments = {
@@ -994,9 +1032,7 @@ class TestCreatePartStudioTool:
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_create_part_studio_generic_error(self, mock_partstudio):
         """Test Part Studio creation with generic error."""
-        mock_partstudio.create_part_studio = AsyncMock(
-            side_effect=Exception("Unexpected error")
-        )
+        mock_partstudio.create_part_studio = AsyncMock(side_effect=Exception("Unexpected error"))
 
         arguments = {
             "documentId": "doc123",
@@ -1037,9 +1073,14 @@ class TestAssemblyTools:
         """Test assembly creation error."""
         mock_asm.create_assembly = AsyncMock(side_effect=Exception("API Error"))
 
-        result = await call_tool("create_assembly", {
-            "documentId": "d", "workspaceId": "w", "name": "A",
-        })
+        result = await call_tool(
+            "create_assembly",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "name": "A",
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1068,10 +1109,15 @@ class TestAssemblyTools:
         """Test add instance error."""
         mock_asm.add_instance = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("add_assembly_instance", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "partStudioElementId": "ps",
-        })
+        result = await call_tool(
+            "add_assembly_instance",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "partStudioElementId": "ps",
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1102,10 +1148,15 @@ class TestAssemblyTools:
         """Test transform instance error."""
         mock_asm.transform_occurrences = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("transform_instance", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "instanceId": "i",
-        })
+        result = await call_tool(
+            "transform_instance",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "instanceId": "i",
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1151,11 +1202,16 @@ class TestAssemblyTools:
         )
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "firstInstanceId": "inst1", "secondInstanceId": "inst2",
-            "firstFaceId": "JHW", "secondFaceId": "JKW",
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
+            "firstInstanceId": "inst1",
+            "secondInstanceId": "inst2",
+            "firstFaceId": "JHW",
+            "secondFaceId": "JKW",
             "name": "Offset Mate",
-            "firstOffsetX": 2.5, "firstOffsetY": -1.0,
+            "firstOffsetX": 2.5,
+            "firstOffsetY": -1.0,
             "secondOffsetZ": 0.5,
         }
 
@@ -1178,11 +1234,18 @@ class TestAssemblyTools:
         """Test fastened mate error."""
         mock_asm.add_feature = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("create_fastened_mate", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "firstInstanceId": "a", "secondInstanceId": "b",
-            "firstFaceId": "f1", "secondFaceId": "f2",
-        })
+        result = await call_tool(
+            "create_fastened_mate",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "firstInstanceId": "a",
+                "secondInstanceId": "b",
+                "firstFaceId": "f1",
+                "secondFaceId": "f2",
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1243,11 +1306,18 @@ class TestAssemblyTools:
     async def test_create_slider_mate_error(self, mock_asm):
         """Test slider mate error."""
         mock_asm.add_feature = AsyncMock(side_effect=Exception("fail"))
-        result = await call_tool("create_slider_mate", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "firstInstanceId": "a", "secondInstanceId": "b",
-            "firstFaceId": "f1", "secondFaceId": "f2",
-        })
+        result = await call_tool(
+            "create_slider_mate",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "firstInstanceId": "a",
+                "secondInstanceId": "b",
+                "firstFaceId": "f1",
+                "secondFaceId": "f2",
+            },
+        )
         assert "Error" in result[0].text
 
     @pytest.mark.asyncio
@@ -1310,20 +1380,25 @@ class TestAssemblyTools:
     async def test_create_cylindrical_mate_error(self, mock_asm):
         """Test cylindrical mate error."""
         mock_asm.add_feature = AsyncMock(side_effect=Exception("fail"))
-        result = await call_tool("create_cylindrical_mate", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "firstInstanceId": "a", "secondInstanceId": "b",
-            "firstFaceId": "f1", "secondFaceId": "f2",
-        })
+        result = await call_tool(
+            "create_cylindrical_mate",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "firstInstanceId": "a",
+                "secondInstanceId": "b",
+                "firstFaceId": "f1",
+                "secondFaceId": "f2",
+            },
+        )
         assert "Error" in result[0].text
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.assembly_manager")
     async def test_create_mate_connector_success(self, mock_asm):
         """Test creating a mate connector."""
-        mock_asm.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "mc123"}}
-        )
+        mock_asm.add_feature = AsyncMock(return_value={"feature": {"featureId": "mc123"}})
         arguments = {
             "documentId": "doc123",
             "workspaceId": "ws123",
@@ -1340,9 +1415,7 @@ class TestAssemblyTools:
     @patch("onshape_mcp.server.assembly_manager")
     async def test_create_mate_connector_default_values(self, mock_asm):
         """Test mate connector with defaults."""
-        mock_asm.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "mc456"}}
-        )
+        mock_asm.add_feature = AsyncMock(return_value={"feature": {"featureId": "mc456"}})
         arguments = {
             "documentId": "doc123",
             "workspaceId": "ws123",
@@ -1358,10 +1431,16 @@ class TestAssemblyTools:
     async def test_create_mate_connector_error(self, mock_asm):
         """Test mate connector error."""
         mock_asm.add_feature = AsyncMock(side_effect=Exception("fail"))
-        result = await call_tool("create_mate_connector", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "instanceId": "i", "faceId": "f1",
-        })
+        result = await call_tool(
+            "create_mate_connector",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "instanceId": "i",
+                "faceId": "f1",
+            },
+        )
         assert "Error" in result[0].text
 
     @pytest.mark.asyncio
@@ -1404,11 +1483,18 @@ class TestAssemblyTools:
     async def test_create_revolute_mate_error(self, mock_asm):
         """Test revolute mate error."""
         mock_asm.add_feature = AsyncMock(side_effect=Exception("fail"))
-        result = await call_tool("create_revolute_mate", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "firstInstanceId": "a", "secondInstanceId": "b",
-            "firstFaceId": "f1", "secondFaceId": "f2",
-        })
+        result = await call_tool(
+            "create_revolute_mate",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "firstInstanceId": "a",
+                "secondInstanceId": "b",
+                "firstFaceId": "f1",
+                "secondFaceId": "f2",
+            },
+        )
         assert "Error" in result[0].text
 
     @pytest.mark.asyncio
@@ -1455,11 +1541,18 @@ class TestAssemblyTools:
                 {"feature": {"featureId": "s789"}},
             ]
         )
-        await call_tool("create_slider_mate", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "firstInstanceId": "a", "secondInstanceId": "b",
-            "firstFaceId": "f1", "secondFaceId": "f2",
-        })
+        await call_tool(
+            "create_slider_mate",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "firstInstanceId": "a",
+                "secondInstanceId": "b",
+                "firstFaceId": "f1",
+                "secondFaceId": "f2",
+            },
+        )
         # Third call is the mate itself
         call_args = mock_asm.add_feature.call_args
         feature_data = call_args.kwargs["feature_data"]
@@ -1471,9 +1564,7 @@ class TestAssemblyTools:
     @patch("onshape_mcp.server.assembly_manager")
     async def test_create_mate_connector_feature_data_structure(self, mock_asm):
         """Test mate connector sends correct feature data structure."""
-        mock_asm.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "mc789"}}
-        )
+        mock_asm.add_feature = AsyncMock(return_value={"feature": {"featureId": "mc789"}})
         arguments = {
             "documentId": "doc123",
             "workspaceId": "ws123",
@@ -1499,11 +1590,11 @@ class TestAssemblyTools:
     @patch("onshape_mcp.server.assembly_manager")
     async def test_create_mate_connector_with_flip_primary(self, mock_asm):
         """Test mate connector flipPrimary parameter flows to feature data."""
-        mock_asm.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "mc_flip"}}
-        )
+        mock_asm.add_feature = AsyncMock(return_value={"feature": {"featureId": "mc_flip"}})
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
             "instanceId": "inst1",
             "faceId": "JHW",
             "flipPrimary": True,
@@ -1522,10 +1613,15 @@ class TestAssemblyTools:
         """Test mate connector with translation offsets."""
         mock_asm.add_feature = AsyncMock(return_value={"feature": {"featureId": "mc_off"}})
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "instanceId": "inst1", "faceId": "JHW",
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
+            "instanceId": "inst1",
+            "faceId": "JHW",
             "name": "Offset MC",
-            "offsetX": 3.0, "offsetY": -1.5, "offsetZ": 0.25,
+            "offsetX": 3.0,
+            "offsetY": -1.5,
+            "offsetZ": 0.25,
         }
         result = await call_tool("create_mate_connector", arguments)
         assert "mc_off" in result[0].text
@@ -1540,6 +1636,7 @@ class TestAssemblyTools:
     async def test_create_fastened_mate_http_error(self, mock_asm):
         """Test fastened mate with HTTP status error includes details."""
         import httpx
+
         response = Mock()
         response.status_code = 400
         response.text = "Bad request: invalid instance"
@@ -1547,13 +1644,100 @@ class TestAssemblyTools:
         mock_asm.add_feature = AsyncMock(
             side_effect=httpx.HTTPStatusError("error", request=Mock(), response=response)
         )
-        result = await call_tool("create_fastened_mate", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "firstInstanceId": "a", "secondInstanceId": "b",
-            "firstFaceId": "f1", "secondFaceId": "f2",
-        })
+        result = await call_tool(
+            "create_fastened_mate",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "firstInstanceId": "a",
+                "secondInstanceId": "b",
+                "firstFaceId": "f1",
+                "secondFaceId": "f2",
+            },
+        )
         assert "400" in result[0].text
         assert "Bad request" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.assembly_manager")
+    async def test_create_mate_cleans_up_connectors_on_mate_failure(self, mock_asm):
+        """If the final mate fails, temporary mate connectors are deleted."""
+        import httpx
+
+        response = Mock()
+        response.status_code = 400
+        response.text = "mate failed"
+
+        mock_asm.add_feature = AsyncMock(
+            side_effect=[
+                {"feature": {"featureId": "mc1_id"}},
+                {"feature": {"featureId": "mc2_id"}},
+                httpx.HTTPStatusError("error", request=Mock(), response=response),
+            ]
+        )
+        mock_asm.delete_feature = AsyncMock(return_value={})
+
+        result = await call_tool(
+            "create_fastened_mate",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "firstInstanceId": "a",
+                "secondInstanceId": "b",
+                "firstFaceId": "f1",
+                "secondFaceId": "f2",
+            },
+        )
+
+        assert "Error" in result[0].text
+        assert mock_asm.delete_feature.call_count == 2
+        mock_asm.delete_feature.assert_any_call("d", "w", "e", "mc1_id")
+        mock_asm.delete_feature.assert_any_call("d", "w", "e", "mc2_id")
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.assembly_manager")
+    async def test_create_mate_rejects_same_instance(self, mock_asm):
+        """Mating an instance to itself should fail fast."""
+        result = await call_tool(
+            "create_fastened_mate",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "firstInstanceId": "same",
+                "secondInstanceId": "same",
+                "firstFaceId": "f1",
+                "secondFaceId": "f2",
+            },
+        )
+        assert "Error" in result[0].text
+        assert "different instances" in result[0].text
+        mock_asm.add_feature.assert_not_called()
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.assembly_manager")
+    async def test_create_slider_mate_rejects_swapped_limits(self, mock_asm):
+        """Slider mate with minLimit > maxLimit should fail before any API calls."""
+        mock_asm.add_feature = AsyncMock()
+        result = await call_tool(
+            "create_slider_mate",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "firstInstanceId": "a",
+                "secondInstanceId": "b",
+                "firstFaceId": "f1",
+                "secondFaceId": "f2",
+                "minLimit": 10,
+                "maxLimit": 0,
+            },
+        )
+        assert "Error" in result[0].text
+        assert "min_limit" in result[0].text
+        mock_asm.add_feature.assert_not_called()
 
 
 class TestFeatureTools:
@@ -1564,12 +1748,12 @@ class TestFeatureTools:
     async def test_create_sketch_circle_success(self, mock_ps):
         """Test creating a sketch circle."""
         mock_ps.get_plane_id = AsyncMock(return_value="plane1")
-        mock_ps.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "circ123"}}
-        )
+        mock_ps.add_feature = AsyncMock(return_value={"feature": {"featureId": "circ123"}})
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
             "radius": 2.0,
         }
 
@@ -1584,10 +1768,15 @@ class TestFeatureTools:
         """Test sketch circle error."""
         mock_ps.get_plane_id = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("create_sketch_circle", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "radius": 1.0,
-        })
+        result = await call_tool(
+            "create_sketch_circle",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "radius": 1.0,
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1596,13 +1785,14 @@ class TestFeatureTools:
     async def test_create_sketch_line_success(self, mock_ps):
         """Test creating a sketch line."""
         mock_ps.get_plane_id = AsyncMock(return_value="plane1")
-        mock_ps.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "line123"}}
-        )
+        mock_ps.add_feature = AsyncMock(return_value={"feature": {"featureId": "line123"}})
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "startPoint": [0, 0], "endPoint": [10, 10],
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
+            "startPoint": [0, 0],
+            "endPoint": [10, 10],
         }
 
         result = await call_tool("create_sketch_line", arguments)
@@ -1615,13 +1805,15 @@ class TestFeatureTools:
     async def test_create_sketch_arc_success(self, mock_ps):
         """Test creating a sketch arc."""
         mock_ps.get_plane_id = AsyncMock(return_value="plane1")
-        mock_ps.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "arc123"}}
-        )
+        mock_ps.add_feature = AsyncMock(return_value={"feature": {"featureId": "arc123"}})
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "radius": 1.5, "startAngle": 0, "endAngle": 90,
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
+            "radius": 1.5,
+            "startAngle": 0,
+            "endAngle": 90,
         }
 
         result = await call_tool("create_sketch_arc", arguments)
@@ -1635,10 +1827,15 @@ class TestFeatureTools:
         """Test sketch arc error."""
         mock_ps.get_plane_id = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("create_sketch_arc", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "radius": 1.0,
-        })
+        result = await call_tool(
+            "create_sketch_arc",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "radius": 1.0,
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1646,13 +1843,14 @@ class TestFeatureTools:
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_create_fillet_success(self, mock_ps):
         """Test creating a fillet."""
-        mock_ps.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "fillet123"}}
-        )
+        mock_ps.add_feature = AsyncMock(return_value={"feature": {"featureId": "fillet123"}})
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "radius": 0.25, "edgeIds": ["edge1", "edge2"],
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
+            "radius": 0.25,
+            "edgeIds": ["edge1", "edge2"],
         }
 
         result = await call_tool("create_fillet", arguments)
@@ -1666,10 +1864,16 @@ class TestFeatureTools:
         """Test fillet error."""
         mock_ps.add_feature = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("create_fillet", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "radius": 0.1, "edgeIds": ["e1"],
-        })
+        result = await call_tool(
+            "create_fillet",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "radius": 0.1,
+                "edgeIds": ["e1"],
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1677,13 +1881,14 @@ class TestFeatureTools:
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_create_chamfer_success(self, mock_ps):
         """Test creating a chamfer."""
-        mock_ps.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "chamfer123"}}
-        )
+        mock_ps.add_feature = AsyncMock(return_value={"feature": {"featureId": "chamfer123"}})
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "distance": 0.1, "edgeIds": ["edge1"],
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
+            "distance": 0.1,
+            "edgeIds": ["edge1"],
         }
 
         result = await call_tool("create_chamfer", arguments)
@@ -1694,13 +1899,15 @@ class TestFeatureTools:
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_create_revolve_success(self, mock_ps):
         """Test creating a revolve."""
-        mock_ps.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "rev123"}}
-        )
+        mock_ps.add_feature = AsyncMock(return_value={"feature": {"featureId": "rev123"}})
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "sketchFeatureId": "sketch1", "axis": "Y", "angle": 360,
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
+            "sketchFeatureId": "sketch1",
+            "axis": "Y",
+            "angle": 360,
         }
 
         result = await call_tool("create_revolve", arguments)
@@ -1714,10 +1921,15 @@ class TestFeatureTools:
         """Test revolve error."""
         mock_ps.add_feature = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("create_revolve", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "sketchFeatureId": "s1",
-        })
+        result = await call_tool(
+            "create_revolve",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "sketchFeatureId": "s1",
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1725,13 +1937,15 @@ class TestFeatureTools:
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_create_linear_pattern_success(self, mock_ps):
         """Test creating a linear pattern."""
-        mock_ps.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "lp123"}}
-        )
+        mock_ps.add_feature = AsyncMock(return_value={"feature": {"featureId": "lp123"}})
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "distance": 2.0, "count": 5, "featureIds": ["f1"],
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
+            "distance": 2.0,
+            "count": 5,
+            "featureIds": ["f1"],
             "direction": "X",
         }
 
@@ -1744,13 +1958,14 @@ class TestFeatureTools:
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_create_circular_pattern_success(self, mock_ps):
         """Test creating a circular pattern."""
-        mock_ps.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "cp123"}}
-        )
+        mock_ps.add_feature = AsyncMock(return_value={"feature": {"featureId": "cp123"}})
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "count": 6, "featureIds": ["f1"],
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
+            "count": 6,
+            "featureIds": ["f1"],
         }
 
         result = await call_tool("create_circular_pattern", arguments)
@@ -1762,13 +1977,14 @@ class TestFeatureTools:
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_create_boolean_success(self, mock_ps):
         """Test creating a boolean operation."""
-        mock_ps.add_feature = AsyncMock(
-            return_value={"feature": {"featureId": "bool123"}}
-        )
+        mock_ps.add_feature = AsyncMock(return_value={"feature": {"featureId": "bool123"}})
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "booleanType": "UNION", "toolBodyIds": ["b1", "b2"],
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
+            "booleanType": "UNION",
+            "toolBodyIds": ["b1", "b2"],
         }
 
         result = await call_tool("create_boolean", arguments)
@@ -1782,11 +1998,17 @@ class TestFeatureTools:
         """Test boolean error."""
         mock_ps.add_feature = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("create_boolean", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "booleanType": "SUBTRACT", "toolBodyIds": ["b1"],
-            "targetBodyIds": ["t1"],
-        })
+        result = await call_tool(
+            "create_boolean",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "booleanType": "SUBTRACT",
+                "toolBodyIds": ["b1"],
+                "targetBodyIds": ["t1"],
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1801,7 +2023,9 @@ class TestFeatureScriptTools:
         mock_fs.evaluate = AsyncMock(return_value={"result": {"value": 42}})
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
             "script": "function(context, queries) { return 42; }",
         }
 
@@ -1815,10 +2039,15 @@ class TestFeatureScriptTools:
         """Test FeatureScript evaluation error."""
         mock_fs.evaluate = AsyncMock(side_effect=Exception("parse error"))
 
-        result = await call_tool("eval_featurescript", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "script": "bad",
-        })
+        result = await call_tool(
+            "eval_featurescript",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "script": "bad",
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1831,7 +2060,9 @@ class TestFeatureScriptTools:
         )
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
         }
 
         result = await call_tool("get_bounding_box", arguments)
@@ -1844,9 +2075,14 @@ class TestFeatureScriptTools:
         """Test bounding box error."""
         mock_fs.get_bounding_box = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("get_bounding_box", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "get_bounding_box",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1863,7 +2099,9 @@ class TestExportTools:
         )
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
             "format": "STL",
         }
 
@@ -1878,9 +2116,14 @@ class TestExportTools:
         """Test export part studio error."""
         mock_export.export_part_studio = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("export_part_studio", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "export_part_studio",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1893,7 +2136,9 @@ class TestExportTools:
         )
 
         arguments = {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
+            "documentId": "d",
+            "workspaceId": "w",
+            "elementId": "e",
             "format": "STEP",
         }
 
@@ -1907,9 +2152,14 @@ class TestExportTools:
         """Test export assembly error."""
         mock_export.export_assembly = AsyncMock(side_effect=Exception("fail"))
 
-        result = await call_tool("export_assembly", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "export_assembly",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
 
         assert "Error" in result[0].text
 
@@ -1943,9 +2193,14 @@ class TestGetAssemblyPositionsTool:
     @patch("onshape_mcp.server.get_assembly_positions")
     async def test_success(self, mock_fn):
         mock_fn.return_value = "Assembly Instance Positions\nFound 2 instance(s)"
-        result = await call_tool("get_assembly_positions", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "get_assembly_positions",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert isinstance(result, list)
         assert isinstance(result[0], TextContent)
         assert "Positions" in result[0].text
@@ -1954,9 +2209,14 @@ class TestGetAssemblyPositionsTool:
     @patch("onshape_mcp.server.get_assembly_positions")
     async def test_error(self, mock_fn):
         mock_fn.side_effect = Exception("API failure")
-        result = await call_tool("get_assembly_positions", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "get_assembly_positions",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert "Error" in result[0].text
 
 
@@ -1966,11 +2226,21 @@ class TestSetInstancePositionTool:
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.set_absolute_position")
     async def test_success(self, mock_fn):
-        mock_fn.return_value = 'Set instance inst1 to absolute position: X=10.000", Y=-5.000", Z=0.000"'
-        result = await call_tool("set_instance_position", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "instanceId": "inst1", "x": 10.0, "y": -5.0, "z": 0.0,
-        })
+        mock_fn.return_value = (
+            'Set instance inst1 to absolute position: X=10.000", Y=-5.000", Z=0.000"'
+        )
+        result = await call_tool(
+            "set_instance_position",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "instanceId": "inst1",
+                "x": 10.0,
+                "y": -5.0,
+                "z": 0.0,
+            },
+        )
         assert isinstance(result[0], TextContent)
         assert "10.000" in result[0].text
 
@@ -1978,10 +2248,18 @@ class TestSetInstancePositionTool:
     @patch("onshape_mcp.server.set_absolute_position")
     async def test_error(self, mock_fn):
         mock_fn.side_effect = Exception("fail")
-        result = await call_tool("set_instance_position", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "instanceId": "i", "x": 0, "y": 0, "z": 0,
-        })
+        result = await call_tool(
+            "set_instance_position",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "instanceId": "i",
+                "x": 0,
+                "y": 0,
+                "z": 0,
+            },
+        )
         assert "Error" in result[0].text
 
 
@@ -1992,30 +2270,51 @@ class TestAlignInstanceToFaceTool:
     @patch("onshape_mcp.server.align_to_face")
     async def test_success(self, mock_fn):
         mock_fn.return_value = "Aligned 'Door' to 'front' face of 'Cabinet'."
-        result = await call_tool("align_instance_to_face", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "sourceInstanceId": "s1", "targetInstanceId": "t1", "face": "front",
-        })
+        result = await call_tool(
+            "align_instance_to_face",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "sourceInstanceId": "s1",
+                "targetInstanceId": "t1",
+                "face": "front",
+            },
+        )
         assert "Aligned" in result[0].text
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.align_to_face")
     async def test_invalid_face(self, mock_fn):
         mock_fn.side_effect = ValueError("Invalid face 'middle'")
-        result = await call_tool("align_instance_to_face", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "sourceInstanceId": "s1", "targetInstanceId": "t1", "face": "middle",
-        })
+        result = await call_tool(
+            "align_instance_to_face",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "sourceInstanceId": "s1",
+                "targetInstanceId": "t1",
+                "face": "middle",
+            },
+        )
         assert "Invalid" in result[0].text
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.align_to_face")
     async def test_error(self, mock_fn):
         mock_fn.side_effect = Exception("API fail")
-        result = await call_tool("align_instance_to_face", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-            "sourceInstanceId": "s1", "targetInstanceId": "t1", "face": "front",
-        })
+        result = await call_tool(
+            "align_instance_to_face",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "sourceInstanceId": "s1",
+                "targetInstanceId": "t1",
+                "face": "front",
+            },
+        )
         assert "Error" in result[0].text
 
 
@@ -2025,37 +2324,46 @@ class TestGetBodyDetails:
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_success(self, mock_ps):
-        mock_ps.get_body_details = AsyncMock(return_value={
-            "bodies": [{
-                "id": "JHD",
-                "type": "solid",
-                "faces": [
+        mock_ps.get_body_details = AsyncMock(
+            return_value={
+                "bodies": [
                     {
-                        "id": "JHW",
-                        "surface": {
-                            "type": "plane",
-                            "normal": {"x": 1.0, "y": 0.0, "z": 0.0},
-                            "origin": {"x": 0.01, "y": 0.0, "z": 0.0},
-                        },
-                    },
-                    {
-                        "id": "JHC",
-                        "surface": {
-                            "type": "plane",
-                            "normal": {"x": 0.0, "y": 0.0, "z": 1.0},
-                            "origin": {"x": 0.0, "y": 0.0, "z": 0.005},
-                        },
-                    },
-                    {
-                        "id": "CYL1",
-                        "surface": {"type": "cylinder", "radius": 0.005},
-                    },
+                        "id": "JHD",
+                        "type": "solid",
+                        "faces": [
+                            {
+                                "id": "JHW",
+                                "surface": {
+                                    "type": "plane",
+                                    "normal": {"x": 1.0, "y": 0.0, "z": 0.0},
+                                    "origin": {"x": 0.01, "y": 0.0, "z": 0.0},
+                                },
+                            },
+                            {
+                                "id": "JHC",
+                                "surface": {
+                                    "type": "plane",
+                                    "normal": {"x": 0.0, "y": 0.0, "z": 1.0},
+                                    "origin": {"x": 0.0, "y": 0.0, "z": 0.005},
+                                },
+                            },
+                            {
+                                "id": "CYL1",
+                                "surface": {"type": "cylinder", "radius": 0.005},
+                            },
+                        ],
+                    }
                 ],
-            }],
-        })
-        result = await call_tool("get_body_details", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+            }
+        )
+        result = await call_tool(
+            "get_body_details",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert "JHD" in result[0].text
         assert "JHW" in result[0].text
         assert "plane" in result[0].text
@@ -2067,29 +2375,38 @@ class TestGetBodyDetails:
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_uppercase_surface_types(self, mock_ps):
         """Test that uppercase surface types from the API are handled correctly."""
-        mock_ps.get_body_details = AsyncMock(return_value={
-            "bodies": [{
-                "id": "JHD",
-                "type": "SOLID",
-                "faces": [
+        mock_ps.get_body_details = AsyncMock(
+            return_value={
+                "bodies": [
                     {
-                        "id": "JHW",
-                        "surface": {
-                            "type": "PLANE",
-                            "normal": {"x": 1.0, "y": 0.0, "z": 0.0},
-                            "origin": {"x": 0.01, "y": 0.0, "z": 0.0},
-                        },
-                    },
-                    {
-                        "id": "CYL1",
-                        "surface": {"type": "CYLINDER", "radius": 0.005},
-                    },
+                        "id": "JHD",
+                        "type": "SOLID",
+                        "faces": [
+                            {
+                                "id": "JHW",
+                                "surface": {
+                                    "type": "PLANE",
+                                    "normal": {"x": 1.0, "y": 0.0, "z": 0.0},
+                                    "origin": {"x": 0.01, "y": 0.0, "z": 0.0},
+                                },
+                            },
+                            {
+                                "id": "CYL1",
+                                "surface": {"type": "CYLINDER", "radius": 0.005},
+                            },
+                        ],
+                    }
                 ],
-            }],
-        })
-        result = await call_tool("get_body_details", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+            }
+        )
+        result = await call_tool(
+            "get_body_details",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert "normal=" in result[0].text
         assert "radius=" in result[0].text
 
@@ -2097,18 +2414,28 @@ class TestGetBodyDetails:
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_no_bodies(self, mock_ps):
         mock_ps.get_body_details = AsyncMock(return_value={"bodies": []})
-        result = await call_tool("get_body_details", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "get_body_details",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert "No bodies" in result[0].text
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.partstudio_manager")
     async def test_error(self, mock_ps):
         mock_ps.get_body_details = AsyncMock(side_effect=Exception("fail"))
-        result = await call_tool("get_body_details", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "get_body_details",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert "Error" in result[0].text
 
     @pytest.mark.asyncio
@@ -2119,9 +2446,14 @@ class TestGetBodyDetails:
         mock_ps.get_body_details = AsyncMock(
             side_effect=httpx.HTTPStatusError("Not found", request=Mock(), response=resp)
         )
-        result = await call_tool("get_body_details", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "get_body_details",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert "404" in result[0].text
 
 
@@ -2131,33 +2463,40 @@ class TestGetAssemblyFeatures:
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.assembly_manager")
     async def test_success(self, mock_asm):
-        mock_asm.get_features = AsyncMock(return_value={
-            "features": [
-                {
-                    "btType": "BTMMateConnector-66",
-                    "typeName": "mateConnector",
-                    "featureId": "mc1",
-                    "name": "MC 1",
-                    "parameters": [],
+        mock_asm.get_features = AsyncMock(
+            return_value={
+                "features": [
+                    {
+                        "btType": "BTMMateConnector-66",
+                        "typeName": "mateConnector",
+                        "featureId": "mc1",
+                        "name": "MC 1",
+                        "parameters": [],
+                    },
+                    {
+                        "btType": "BTMMate-64",
+                        "typeName": "mate",
+                        "featureId": "mate1",
+                        "name": "Fastened Mate",
+                        "parameters": [
+                            {"parameterId": "mateType", "value": "FASTENED"},
+                        ],
+                    },
+                ],
+                "featureStates": {
+                    "mc1": {"featureStatus": "OK"},
+                    "mate1": {"featureStatus": "OK"},
                 },
-                {
-                    "btType": "BTMMate-64",
-                    "typeName": "mate",
-                    "featureId": "mate1",
-                    "name": "Fastened Mate",
-                    "parameters": [
-                        {"parameterId": "mateType", "value": "FASTENED"},
-                    ],
-                },
-            ],
-            "featureStates": {
-                "mc1": {"featureStatus": "OK"},
-                "mate1": {"featureStatus": "OK"},
+            }
+        )
+        result = await call_tool(
+            "get_assembly_features",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
             },
-        })
-        result = await call_tool("get_assembly_features", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        )
         text = result[0].text
         assert "MC 1" in text
         assert "Fastened Mate" in text
@@ -2170,18 +2509,28 @@ class TestGetAssemblyFeatures:
     @patch("onshape_mcp.server.assembly_manager")
     async def test_no_features(self, mock_asm):
         mock_asm.get_features = AsyncMock(return_value={"features": [], "featureStates": {}})
-        result = await call_tool("get_assembly_features", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "get_assembly_features",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert "No features" in result[0].text
 
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.assembly_manager")
     async def test_error(self, mock_asm):
         mock_asm.get_features = AsyncMock(side_effect=Exception("fail"))
-        result = await call_tool("get_assembly_features", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "get_assembly_features",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert "Error" in result[0].text
 
     @pytest.mark.asyncio
@@ -2192,9 +2541,14 @@ class TestGetAssemblyFeatures:
         mock_asm.get_features = AsyncMock(
             side_effect=httpx.HTTPStatusError("Forbidden", request=Mock(), response=resp)
         )
-        result = await call_tool("get_assembly_features", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        result = await call_tool(
+            "get_assembly_features",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert "403" in result[0].text
 
 
@@ -2204,16 +2558,23 @@ class TestGetAssemblyElementId:
     @pytest.mark.asyncio
     @patch("onshape_mcp.server.assembly_manager")
     async def test_element_id_shown(self, mock_asm):
-        mock_asm.get_assembly_definition = AsyncMock(return_value={
-            "rootAssembly": {
-                "instances": [
-                    {"id": "inst1", "name": "Part 1", "elementId": "elem_abc"},
-                ],
+        mock_asm.get_assembly_definition = AsyncMock(
+            return_value={
+                "rootAssembly": {
+                    "instances": [
+                        {"id": "inst1", "name": "Part 1", "elementId": "elem_abc"},
+                    ],
+                }
             }
-        })
-        result = await call_tool("get_assembly", {
-            "documentId": "d", "workspaceId": "w", "elementId": "e",
-        })
+        )
+        result = await call_tool(
+            "get_assembly",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
         assert "elem_abc" in result[0].text
         assert "Element ID" in result[0].text
 
@@ -2237,10 +2598,16 @@ class TestGetFaceCoordinateSystem:
                 z_axis=(0.0, 0.0, 1.0),
             ),
         ) as mock_query:
-            result = await call_tool("get_face_coordinate_system", {
-                "documentId": "d", "workspaceId": "w", "elementId": "e",
-                "instanceId": "inst1", "faceId": "JHG",
-            })
+            result = await call_tool(
+                "get_face_coordinate_system",
+                {
+                    "documentId": "d",
+                    "workspaceId": "w",
+                    "elementId": "e",
+                    "instanceId": "inst1",
+                    "faceId": "JHG",
+                },
+            )
             text = result[0].text
             assert "JHG" in text
             assert "inst1" in text
@@ -2256,10 +2623,16 @@ class TestGetFaceCoordinateSystem:
             new_callable=AsyncMock,
             side_effect=RuntimeError("Could not find resolved coordinate system"),
         ):
-            result = await call_tool("get_face_coordinate_system", {
-                "documentId": "d", "workspaceId": "w", "elementId": "e",
-                "instanceId": "inst1", "faceId": "JHG",
-            })
+            result = await call_tool(
+                "get_face_coordinate_system",
+                {
+                    "documentId": "d",
+                    "workspaceId": "w",
+                    "elementId": "e",
+                    "instanceId": "inst1",
+                    "faceId": "JHG",
+                },
+            )
             assert "Error" in result[0].text
             assert "Could not find resolved coordinate system" in result[0].text
 
@@ -2273,10 +2646,16 @@ class TestGetFaceCoordinateSystem:
             new_callable=AsyncMock,
             side_effect=httpx.HTTPStatusError("Server error", request=Mock(), response=resp),
         ):
-            result = await call_tool("get_face_coordinate_system", {
-                "documentId": "d", "workspaceId": "w", "elementId": "e",
-                "instanceId": "inst1", "faceId": "JHG",
-            })
+            result = await call_tool(
+                "get_face_coordinate_system",
+                {
+                    "documentId": "d",
+                    "workspaceId": "w",
+                    "elementId": "e",
+                    "instanceId": "inst1",
+                    "faceId": "JHG",
+                },
+            )
             assert "500" in result[0].text
 
     @pytest.mark.asyncio
@@ -2287,12 +2666,239 @@ class TestGetFaceCoordinateSystem:
             new_callable=AsyncMock,
             side_effect=Exception("unexpected failure"),
         ):
-            result = await call_tool("get_face_coordinate_system", {
-                "documentId": "d", "workspaceId": "w", "elementId": "e",
-                "instanceId": "inst1", "faceId": "JHG",
-            })
+            result = await call_tool(
+                "get_face_coordinate_system",
+                {
+                    "documentId": "d",
+                    "workspaceId": "w",
+                    "elementId": "e",
+                    "instanceId": "inst1",
+                    "faceId": "JHG",
+                },
+            )
             assert "Error" in result[0].text
             assert "unexpected failure" in result[0].text
+
+
+class TestEdgeTools:
+    """Test edge query tool handlers."""
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.edge_query")
+    async def test_find_circular_edges_success(self, mock_eq):
+        mock_eq.find_circular_edges = AsyncMock(return_value=["e1", "e2"])
+        result = await call_tool(
+            "find_circular_edges",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
+        assert "2 circular edge(s)" in result[0].text
+        assert "e1" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.edge_query")
+    async def test_find_circular_edges_empty(self, mock_eq):
+        mock_eq.find_circular_edges = AsyncMock(return_value=[])
+        result = await call_tool(
+            "find_circular_edges",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
+        assert "No circular edges found" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.edge_query")
+    async def test_find_circular_edges_error(self, mock_eq):
+        mock_eq.find_circular_edges = AsyncMock(side_effect=Exception("API error"))
+        result = await call_tool(
+            "find_circular_edges",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
+        assert "Error" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.edge_query")
+    async def test_find_edges_by_feature_success(self, mock_eq):
+        mock_eq.find_edges_by_feature = AsyncMock(return_value=["e1"])
+        result = await call_tool(
+            "find_edges_by_feature",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "featureId": "f1",
+            },
+        )
+        assert "1 edge(s)" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.edge_query")
+    async def test_find_edges_by_feature_error(self, mock_eq):
+        mock_eq.find_edges_by_feature = AsyncMock(side_effect=Exception("API error"))
+        result = await call_tool(
+            "find_edges_by_feature",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+                "featureId": "f1",
+            },
+        )
+        assert "Error" in result[0].text
+
+
+class TestImportTranslationTools:
+    """Test import and translation tool handlers."""
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.export_manager")
+    async def test_import_file_success(self, mock_exp):
+        mock_exp.import_file = AsyncMock(return_value={"id": "t1", "requestState": "ACTIVE"})
+        result = await call_tool(
+            "import_file",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "filePath": "/tmp/test.step",
+                "format": "STEP",
+            },
+        )
+        assert "Import started" in result[0].text
+        assert "t1" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.export_manager")
+    async def test_import_file_value_error(self, mock_exp):
+        mock_exp.import_file = AsyncMock(side_effect=ValueError("Unsupported format"))
+        result = await call_tool(
+            "import_file",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "filePath": "/tmp/test.xyz",
+                "format": "XYZ",
+            },
+        )
+        assert "Error" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.export_manager")
+    async def test_get_translation_status_done(self, mock_exp):
+        mock_exp.get_translation_status = AsyncMock(
+            return_value={
+                "id": "t1",
+                "requestState": "DONE",
+                "resultExternalDataIds": ["url1"],
+            }
+        )
+        result = await call_tool("get_translation_status", {"translationId": "t1"})
+        assert "DONE" in result[0].text
+        assert "url1" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.export_manager")
+    async def test_get_translation_status_failed(self, mock_exp):
+        mock_exp.get_translation_status = AsyncMock(
+            return_value={
+                "id": "t1",
+                "requestState": "FAILED",
+                "failureReason": "Bad file",
+            }
+        )
+        result = await call_tool("get_translation_status", {"translationId": "t1"})
+        assert "FAILED" in result[0].text
+        assert "Bad file" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.export_manager")
+    async def test_get_translation_status_error(self, mock_exp):
+        mock_exp.get_translation_status = AsyncMock(side_effect=Exception("API error"))
+        result = await call_tool("get_translation_status", {"translationId": "t1"})
+        assert "Error" in result[0].text
+
+
+class TestAssemblyAnalysisTools:
+    """Test assembly analysis tool handlers."""
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.check_assembly_interference")
+    async def test_check_assembly_interference_success(self, mock_fn):
+        from onshape_mcp.analysis.interference import InterferenceResult
+
+        mock_fn.return_value = InterferenceResult(total_instances=2, total_pairs_checked=1)
+        result = await call_tool(
+            "check_assembly_interference",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
+        assert "No overlaps" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.check_assembly_interference")
+    async def test_check_assembly_interference_error(self, mock_fn):
+        mock_fn.side_effect = Exception("API error")
+        result = await call_tool(
+            "check_assembly_interference",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
+        assert "Error" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.assembly_manager")
+    async def test_analyze_assembly_success(self, mock_asm):
+        mock_asm.analyze_assembly = AsyncMock(
+            return_value={
+                "total_instances": 2,
+                "total_mates": 1,
+                "mate_type_summary": {"FASTENED": 1},
+                "mated_count": 2,
+                "unmated_count": 0,
+                "unmated_parts": [],
+                "warnings": [],
+            }
+        )
+        result = await call_tool(
+            "analyze_assembly",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
+        assert "2 instances" in result[0].text
+        assert "1 mates" in result[0].text
+        assert "FASTENED" in result[0].text
+
+    @pytest.mark.asyncio
+    @patch("onshape_mcp.server.assembly_manager")
+    async def test_analyze_assembly_error(self, mock_asm):
+        mock_asm.analyze_assembly = AsyncMock(side_effect=Exception("API error"))
+        result = await call_tool(
+            "analyze_assembly",
+            {
+                "documentId": "d",
+                "workspaceId": "w",
+                "elementId": "e",
+            },
+        )
+        assert "Error" in result[0].text
 
 
 class TestUnknownTool:

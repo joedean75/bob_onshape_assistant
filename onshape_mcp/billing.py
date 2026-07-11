@@ -19,7 +19,7 @@ License: Commercial use requires a valid subscription.
 from __future__ import annotations
 
 import os
-from typing import Optional
+from typing import Any, Optional
 
 from loguru import logger
 
@@ -55,6 +55,11 @@ def _init_stripe() -> None:
     if not STRIPE_SECRET_KEY:
         raise RuntimeError("STRIPE_SECRET_KEY not set. Add it to your environment.")
     stripe.api_key = STRIPE_SECRET_KEY
+    if "localhost" in STRIPE_SUCCESS_URL or "localhost" in STRIPE_CANCEL_URL:
+        logger.warning(
+            "Stripe checkout URLs point to localhost. Set STRIPE_SUCCESS_URL and "
+            "STRIPE_CANCEL_URL to your production domain before accepting real payments."
+        )
 
 
 # ─── Public API ──────────────────────────────────────────────────────────────
@@ -64,7 +69,7 @@ def create_checkout_session(
     email: str,
     tier: str = "pro",
     api_key_id: Optional[str] = None,
-) -> dict:
+) -> Any:
     """Create a Stripe Checkout session for a new subscriber.
 
     Returns the session dict from Stripe (contains `url` for redirect).
@@ -100,7 +105,7 @@ def create_checkout_session(
     return session
 
 
-def create_portal_session(stripe_customer_id: str) -> dict:
+def create_portal_session(stripe_customer_id: str) -> Any:
     """Create a Stripe Customer Portal session.
 
     Returns the session dict (contains `url` for redirect).

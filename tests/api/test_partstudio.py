@@ -254,8 +254,12 @@ class TestPartStudioManager:
         """Test getting bounding box for a specific part."""
         part_id = "JHD"
         expected_bbox = {
-            "lowX": -0.01, "lowY": -0.02, "lowZ": -0.03,
-            "highX": 0.01, "highY": 0.02, "highZ": 0.03,
+            "lowX": -0.01,
+            "lowY": -0.02,
+            "lowZ": -0.03,
+            "highX": 0.01,
+            "highY": 0.02,
+            "highZ": 0.03,
         }
 
         onshape_client.get = AsyncMock(return_value=expected_bbox)
@@ -299,7 +303,10 @@ class TestPartStudioManager:
                     "id": "JHD",
                     "type": "solid",
                     "faces": [
-                        {"id": "JHW", "surface": {"type": "plane", "normal": {"x": 1, "y": 0, "z": 0}}},
+                        {
+                            "id": "JHW",
+                            "surface": {"type": "plane", "normal": {"x": 1, "y": 0, "z": 0}},
+                        },
                     ],
                 }
             ]
@@ -447,6 +454,55 @@ class TestPartStudioManager:
         posted = onshape_client.post.call_args[1]["data"]
         assert posted["btType"] == "BTFeatureDefinitionCall-1406"
         assert [f["featureId"] for f in posted["features"]] == ["f3", "f1", "f2"]
+
+    @pytest.mark.asyncio
+    async def test_reorder_features_skips_invalid_ids(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test reordering features skips IDs not in the feature map."""
+        all_features = {
+            "features": [
+                {"featureId": "f1", "name": "A"},
+                {"featureId": "f2", "name": "B"},
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=all_features)
+        onshape_client.post = AsyncMock(return_value={"reordered": True})
+
+        await partstudio_manager.reorder_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            ["f2", "invalid", "f1"],
+        )
+
+        posted = onshape_client.post.call_args[1]["data"]
+        assert [f["featureId"] for f in posted["features"]] == ["f2", "f1"]
+
+    @pytest.mark.asyncio
+    async def test_reorder_features_keeps_remaining_at_end(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test reordering keeps features not in ordered list at the end."""
+        all_features = {
+            "features": [
+                {"featureId": "f1", "name": "A"},
+                {"featureId": "f2", "name": "B"},
+                {"featureId": "f3", "name": "C"},
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=all_features)
+        onshape_client.post = AsyncMock(return_value={"reordered": True})
+
+        await partstudio_manager.reorder_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            ["f2"],
+        )
+
+        posted = onshape_client.post.call_args[1]["data"]
+        assert [f["featureId"] for f in posted["features"]] == ["f2", "f1", "f3"]
 
     @pytest.mark.asyncio
     async def test_update_feature_parameters_success(
@@ -685,17 +741,13 @@ class TestPartStudioManager:
                     "featureId": "f1",
                     "name": "Fillet 1",
                     "featureType": "fillet",
-                    "parameters": [
-                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002}
-                    ],
+                    "parameters": [{"parameterId": "radius", "expression": "2 mm", "value": 0.002}],
                 },
                 {
                     "featureId": "f2",
                     "name": "Fillet 2",
                     "featureType": "fillet",
-                    "parameters": [
-                        {"parameterId": "radius", "expression": "3 mm", "value": 0.003}
-                    ],
+                    "parameters": [{"parameterId": "radius", "expression": "3 mm", "value": 0.003}],
                 },
             ],
             "featureStates": {
@@ -712,6 +764,80 @@ class TestPartStudioManager:
         )
 
         assert result["total_candidates"] == 0
+
+    @pytest.mark.asyncio
+    async def test_find_redundant_features_non_ok_status(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test that features with non-OK status are skipped."""
+        tree = {
+            "features": [
+                {
+                    "featureId": "f1",
+                    "name": "Fillet 1",
+                    "featureType": "fillet",
+                    "parameters": [{"parameterId": "radius", "expression": "2 mm", "value": 0.002}],
+                },
+                {
+                    "featureId": "f2",
+                    "name": "Fillet 2",
+                    "featureType": "fillet",
+                    "parameters": [{"parameterId": "radius", "expression": "2 mm", "value": 0.002}],
+                },
+            ],
+            "featureStates": {
+                "f1": {"featureStatus": "OK"},
+                "f2": {"featureStatus": "ERROR"},
+            },
+        }
+        onshape_client.get = AsyncMock(return_value=tree)
+
+        result = await partstudio_manager.find_redundant_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        assert result["total_candidates"] == 0
+
+    def test_compare_feature_parameters_unsupported_type(self, partstudio_manager):
+        """Test _compare_feature_parameters returns no-match for unsupported types."""
+        result = partstudio_manager._compare_feature_parameters(
+            {"parameters": []}, {"parameters": []}, "revolve"
+        )
+        assert result["match"] is False
+        assert "not supported" in result["reason"]
+
+    def test_compare_fillet_params_no_values(self, partstudio_manager):
+        """Test _compare_fillet_params when no radius values present."""
+        result = partstudio_manager._compare_fillet_params({"radius": {}}, {"radius": {}})
+        assert result["match"] is False
+
+    def test_compare_chamfer_params_no_values(self, partstudio_manager):
+        """Test _compare_chamfer_params when no width values present."""
+        result = partstudio_manager._compare_chamfer_params(
+            {"chamferType": {"value": "equal"}, "width": {}},
+            {"chamferType": {"value": "equal"}, "width": {}},
+        )
+        assert result["match"] is False
+
+    def test_compare_extrude_params(self, partstudio_manager):
+        """Test _compare_extrude_params with matching depths."""
+        result = partstudio_manager._compare_extrude_params(
+            {"depth": {"expression": "10 mm", "value": 0.01}},
+            {"depth": {"expression": "10 mm", "value": 0.01}},
+        )
+        assert result["match"] is True
+        assert result["type"] == "extrude"
+
+    def test_compare_boolean_params(self, partstudio_manager):
+        """Test _compare_boolean_params with matching operations."""
+        result = partstudio_manager._compare_boolean_params(
+            {"operationType": {"value": "UNION"}},
+            {"operationType": {"value": "UNION"}},
+        )
+        assert result["match"] is True
+        assert result["type"] == "boolean"
 
     @pytest.mark.asyncio
     async def test_merge_redundant_features_dry_run(
@@ -839,6 +965,361 @@ class TestPartStudioManager:
         onshape_client.delete.assert_called_once()
 
     @pytest.mark.asyncio
+    async def test_merge_redundant_features_skips_unsafe(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test merge_redundant_features skips candidates with downstream references."""
+        tree = {
+            "features": [
+                {
+                    "featureId": "f1",
+                    "name": "Fillet 1",
+                    "featureType": "fillet",
+                    "parameters": [
+                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "parameterId": "entities",
+                            "queries": [
+                                {"btType": "BTMIndividualQuery-138", "deterministicIds": ["e1"]}
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "featureId": "f2",
+                    "name": "Fillet 2",
+                    "featureType": "fillet",
+                    "parameters": [
+                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "parameterId": "entities",
+                            "queries": [
+                                {"btType": "BTMIndividualQuery-138", "deterministicIds": ["e2"]}
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "featureId": "f3",
+                    "name": "Extrude 1",
+                    "featureType": "extrude",
+                    "parameters": [
+                        {
+                            "parameterId": "entities",
+                            "queries": [
+                                {"btType": "BTMIndividualQuery-138", "deterministicIds": ["e3"]}
+                            ],
+                        },
+                        {"parameterId": "sourceFeature", "value": "f1"},
+                    ],
+                },
+            ],
+            "featureStates": {
+                "f1": {"featureStatus": "OK"},
+                "f2": {"featureStatus": "OK"},
+                "f3": {"featureStatus": "OK"},
+            },
+        }
+        onshape_client.get = AsyncMock(return_value=tree)
+
+        result = await partstudio_manager.merge_redundant_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            dry_run=False,
+        )
+
+        assert result["dry_run"] is False
+        assert len(result["skipped"]) == 1
+        assert len(result["merged"]) == 0
+
+    @pytest.mark.asyncio
+    async def test_merge_redundant_features_merge_exception(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test merge_redundant_features handles _merge_two_features exception."""
+        tree = {
+            "features": [
+                {
+                    "featureId": "f1",
+                    "name": "Fillet 1",
+                    "featureType": "fillet",
+                    "parameters": [
+                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "parameterId": "entities",
+                            "queries": [
+                                {"btType": "BTMIndividualQuery-138", "deterministicIds": ["e1"]}
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "featureId": "f2",
+                    "name": "Fillet 2",
+                    "featureType": "fillet",
+                    "parameters": [
+                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "parameterId": "entities",
+                            "queries": [
+                                {"btType": "BTMIndividualQuery-138", "deterministicIds": ["e2"]}
+                            ],
+                        },
+                    ],
+                },
+            ],
+            "featureStates": {
+                "f1": {"featureStatus": "OK"},
+                "f2": {"featureStatus": "OK"},
+            },
+        }
+
+        async def mock_get(path, **kwargs):
+            if "featureid" in path:
+                if "f1" in path:
+                    return tree["features"][0]
+                elif "f2" in path:
+                    return tree["features"][1]
+            return tree
+
+        onshape_client.get = AsyncMock(side_effect=mock_get)
+        onshape_client.post = AsyncMock(side_effect=Exception("merge failed"))
+
+        result = await partstudio_manager.merge_redundant_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            dry_run=False,
+        )
+
+        assert result["dry_run"] is False
+        assert len(result["errors"]) == 1
+        assert "merge failed" in result["errors"][0]["error"]
+
+    @pytest.mark.asyncio
+    async def test_merge_redundant_features_unsupported_type(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test merge_redundant_features skips unsupported feature types."""
+        tree = {
+            "features": [
+                {
+                    "featureId": "f1",
+                    "name": "Extrude 1",
+                    "featureType": "extrude",
+                    "parameters": [{"parameterId": "depth", "expression": "10 mm", "value": 0.01}],
+                },
+                {
+                    "featureId": "f2",
+                    "name": "Extrude 2",
+                    "featureType": "extrude",
+                    "parameters": [{"parameterId": "depth", "expression": "10 mm", "value": 0.01}],
+                },
+            ],
+            "featureStates": {
+                "f1": {"featureStatus": "OK"},
+                "f2": {"featureStatus": "OK"},
+            },
+        }
+        onshape_client.get = AsyncMock(return_value=tree)
+
+        result = await partstudio_manager.merge_redundant_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            dry_run=False,
+        )
+
+        assert result["dry_run"] is False
+        assert len(result["skipped"]) == 1
+        assert "not supported" in result["skipped"][0]["reason"]
+
+    @pytest.mark.asyncio
+    async def test_merge_two_features_entities_not_first(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test _merge_two_features when entities is not the first parameter."""
+        tree = {
+            "features": [
+                {
+                    "featureId": "f1",
+                    "name": "Fillet 1",
+                    "featureType": "fillet",
+                    "parameters": [
+                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "parameterId": "entities",
+                            "queries": [
+                                {"btType": "BTMIndividualQuery-138", "deterministicIds": ["e1"]}
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "featureId": "f2",
+                    "name": "Fillet 2",
+                    "featureType": "fillet",
+                    "parameters": [
+                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "parameterId": "entities",
+                            "queries": [
+                                {"btType": "BTMIndividualQuery-138", "deterministicIds": ["e2"]}
+                            ],
+                        },
+                    ],
+                },
+            ],
+            "featureStates": {
+                "f1": {"featureStatus": "OK"},
+                "f2": {"featureStatus": "OK"},
+            },
+        }
+
+        async def mock_get(path, **kwargs):
+            if "featureid" in path:
+                if "f1" in path:
+                    return tree["features"][0]
+                elif "f2" in path:
+                    return tree["features"][1]
+            return tree
+
+        onshape_client.get = AsyncMock(side_effect=mock_get)
+        onshape_client.post = AsyncMock(return_value={"updated": True})
+        onshape_client.delete = AsyncMock(return_value={"deleted": True})
+
+        result = await partstudio_manager.merge_redundant_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            dry_run=False,
+        )
+
+        assert result["dry_run"] is False
+        assert len(result["merged"]) == 1
+
+    @pytest.mark.asyncio
+    async def test_merge_two_features_missing_entities(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test _merge_two_features raises when entities parameter is missing."""
+        tree = {
+            "features": [
+                {
+                    "featureId": "f1",
+                    "name": "Fillet 1",
+                    "featureType": "fillet",
+                    "parameters": [
+                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                    ],
+                },
+                {
+                    "featureId": "f2",
+                    "name": "Fillet 2",
+                    "featureType": "fillet",
+                    "parameters": [
+                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "parameterId": "entities",
+                            "queries": [
+                                {"btType": "BTMIndividualQuery-138", "deterministicIds": ["e2"]}
+                            ],
+                        },
+                    ],
+                },
+            ],
+            "featureStates": {
+                "f1": {"featureStatus": "OK"},
+                "f2": {"featureStatus": "OK"},
+            },
+        }
+
+        async def mock_get(path, **kwargs):
+            if "featureid" in path:
+                if "f1" in path:
+                    return tree["features"][0]
+                elif "f2" in path:
+                    return tree["features"][1]
+            return tree
+
+        onshape_client.get = AsyncMock(side_effect=mock_get)
+
+        result = await partstudio_manager.merge_redundant_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            dry_run=False,
+        )
+
+        assert result["dry_run"] is False
+        assert len(result["errors"]) == 1
+        assert "Could not find entities" in result["errors"][0]["error"]
+
+    @pytest.mark.asyncio
+    async def test_merge_two_features_empty_edges(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test _merge_two_features raises when no edges to combine."""
+        tree = {
+            "features": [
+                {
+                    "featureId": "f1",
+                    "name": "Fillet 1",
+                    "featureType": "fillet",
+                    "parameters": [
+                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "parameterId": "entities",
+                            "queries": [
+                                {"btType": "BTMIndividualQuery-138", "deterministicIds": []}
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "featureId": "f2",
+                    "name": "Fillet 2",
+                    "featureType": "fillet",
+                    "parameters": [
+                        {"parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "parameterId": "entities",
+                            "queries": [
+                                {"btType": "BTMIndividualQuery-138", "deterministicIds": []}
+                            ],
+                        },
+                    ],
+                },
+            ],
+            "featureStates": {
+                "f1": {"featureStatus": "OK"},
+                "f2": {"featureStatus": "OK"},
+            },
+        }
+
+        async def mock_get(path, **kwargs):
+            if "featureid" in path:
+                if "f1" in path:
+                    return tree["features"][0]
+                elif "f2" in path:
+                    return tree["features"][1]
+            return tree
+
+        onshape_client.get = AsyncMock(side_effect=mock_get)
+
+        result = await partstudio_manager.merge_redundant_features(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            dry_run=False,
+        )
+
+        assert result["dry_run"] is False
+        assert len(result["errors"]) == 1
+        assert "No edges found" in result["errors"][0]["error"]
+
+    @pytest.mark.asyncio
     async def test_optimize_feature_tree(
         self, partstudio_manager, onshape_client, sample_document_ids
     ):
@@ -869,7 +1350,12 @@ class TestPartStudioManager:
                     "name": "Fillet 1",
                     "featureType": "fillet",
                     "parameters": [
-                        {"btType": "BTMParameterQuantity-147", "parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "btType": "BTMParameterQuantity-147",
+                            "parameterId": "radius",
+                            "expression": "2 mm",
+                            "value": 0.002,
+                        },
                         {
                             "parameterId": "entities",
                             "queries": [
@@ -883,7 +1369,12 @@ class TestPartStudioManager:
                     "name": "Fillet 2",
                     "featureType": "fillet",
                     "parameters": [
-                        {"btType": "BTMParameterQuantity-147", "parameterId": "radius", "expression": "2 mm", "value": 0.002},
+                        {
+                            "btType": "BTMParameterQuantity-147",
+                            "parameterId": "radius",
+                            "expression": "2 mm",
+                            "value": 0.002,
+                        },
                         {
                             "parameterId": "entities",
                             "queries": [
@@ -897,7 +1388,12 @@ class TestPartStudioManager:
                     "name": "Chamfer 1",
                     "featureType": "chamfer",
                     "parameters": [
-                        {"btType": "BTMParameterQuantity-147", "parameterId": "width", "expression": "2 mm", "value": 0.002},
+                        {
+                            "btType": "BTMParameterQuantity-147",
+                            "parameterId": "width",
+                            "expression": "2 mm",
+                            "value": 0.002,
+                        },
                     ],
                 },
             ],
@@ -973,17 +1469,88 @@ class TestPartStudioManager:
         assert result["summary"]["variable_candidates"] == 0
 
     @pytest.mark.asyncio
+    async def test_optimize_feature_tree_suppress_exception(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test optimize_feature_tree continues when suppress raises."""
+        tree = {
+            "features": [
+                {"featureId": "f1", "name": "Broken", "featureType": "sketch", "parameters": []},
+            ],
+            "featureStates": {
+                "f1": {"featureStatus": "ERROR"},
+            },
+        }
+        onshape_client.get = AsyncMock(return_value=tree)
+        onshape_client.post = AsyncMock(side_effect=Exception("suppress failed"))
+
+        result = await partstudio_manager.optimize_feature_tree(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        # Should complete without raising despite suppress failure
+        assert "summary" in result
+
+    @pytest.mark.asyncio
+    async def test_optimize_feature_tree_rename_exception(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test optimize_feature_tree continues when rename raises."""
+        tree = {
+            "features": [
+                {"featureId": "f1", "name": "Sketch 1", "featureType": "sketch", "parameters": []},
+            ],
+            "featureStates": {
+                "f1": {"featureStatus": "OK"},
+            },
+        }
+        onshape_client.get = AsyncMock(return_value=tree)
+        onshape_client.post = AsyncMock(side_effect=Exception("rename failed"))
+
+        result = await partstudio_manager.optimize_feature_tree(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        # Should complete without raising despite rename failure
+        assert "summary" in result
+
+    @pytest.mark.asyncio
     async def test_add_feature_from_prompt_hole(
         self, partstudio_manager, onshape_client, sample_document_ids
     ):
         """Test adding a hole from a natural language prompt."""
-        tree = {
-            "features": [
-                {"featureId": "f1", "name": "Sketch 1", "featureType": "sketch"},
+        body_details = {
+            "bodies": [
+                {
+                    "id": "b1",
+                    "faces": [
+                        {
+                            "id": "face_top",
+                            "surface": {
+                                "type": "plane",
+                                "normal": {"x": 0, "y": 0, "z": 1},
+                                "origin": {"x": 0, "y": 0, "z": 0},
+                            },
+                        }
+                    ],
+                }
             ]
         }
-        onshape_client.get = AsyncMock(return_value=tree)
-        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "new_feat"}})
+        feature_tree = {
+            "features": [
+                {"featureId": "new_feat", "name": "Hole Sketch", "featureType": "newSketch"},
+            ],
+            "featureStates": {"new_feat": {"featureStatus": "OK"}},
+        }
+        partstudio_manager.get_body_details = AsyncMock(return_value=body_details)
+        partstudio_manager.get_feature_tree = AsyncMock(return_value=feature_tree)
+        partstudio_manager.add_feature = AsyncMock(
+            return_value={"feature": {"featureId": "new_feat"}}
+        )
 
         result = await partstudio_manager.add_feature_from_prompt(
             sample_document_ids["document_id"],
@@ -994,7 +1561,7 @@ class TestPartStudioManager:
 
         assert result["feature_type"] == "hole"
         assert result["diameter"] == "10.0 mm"
-        assert result["plane"] == "Top"
+        assert "top" in result["plane"].lower()
         assert result["feature_id"] == "new_feat"
 
     @pytest.mark.asyncio
@@ -1151,7 +1718,6 @@ class TestPartStudioManager:
                 "Extrude 10mm",
             )
 
-
     @pytest.mark.asyncio
     async def test_get_configurations_success(
         self, partstudio_manager, onshape_client, sample_document_ids
@@ -1238,7 +1804,6 @@ class TestPartStudioManager:
         assert result["configurationParameters"] == []
         assert result["configuration"] == ""
 
-
     @pytest.mark.asyncio
     async def test_analyze_feature_tree_healthy(
         self, partstudio_manager, onshape_client, sample_document_ids
@@ -1247,9 +1812,19 @@ class TestPartStudioManager:
         tree_data = {
             "features": [
                 {"featureId": "f1", "name": "Sketch1", "typeName": "sketch", "parameters": []},
-                {"featureId": "f2", "name": "Extrude1", "typeName": "extrude", "parameters": [
-                    {"btType": "BTMParameterQuantity-147", "parameterId": "depth", "expression": "#height", "value": 10},
-                ]},
+                {
+                    "featureId": "f2",
+                    "name": "Extrude1",
+                    "typeName": "extrude",
+                    "parameters": [
+                        {
+                            "btType": "BTMParameterQuantity-147",
+                            "parameterId": "depth",
+                            "expression": "#height",
+                            "value": 10,
+                        },
+                    ],
+                },
             ],
             "featureStates": {
                 "f1": {"featureStatus": "OK"},
@@ -1287,13 +1862,39 @@ class TestPartStudioManager:
         """Test health analysis finds errors, redundancies, and hardcoded values."""
         tree_data = {
             "features": [
-                {"featureId": "f1", "name": "Fillet1", "typeName": "fillet", "parameters": [
-                    {"btType": "BTMParameterQuantity-147", "parameterId": "radius", "expression": "2 mm", "value": 0.002},
-                ]},
-                {"featureId": "f2", "name": "Fillet2", "typeName": "fillet", "parameters": [
-                    {"btType": "BTMParameterQuantity-147", "parameterId": "radius", "expression": "2 mm", "value": 0.002},
-                ]},
-                {"featureId": "f3", "name": "Broken", "typeName": "extrude", "parameters": [], "suppressed": True},
+                {
+                    "featureId": "f1",
+                    "name": "Fillet1",
+                    "typeName": "fillet",
+                    "parameters": [
+                        {
+                            "btType": "BTMParameterQuantity-147",
+                            "parameterId": "radius",
+                            "expression": "2 mm",
+                            "value": 0.002,
+                        },
+                    ],
+                },
+                {
+                    "featureId": "f2",
+                    "name": "Fillet2",
+                    "typeName": "fillet",
+                    "parameters": [
+                        {
+                            "btType": "BTMParameterQuantity-147",
+                            "parameterId": "radius",
+                            "expression": "2 mm",
+                            "value": 0.002,
+                        },
+                    ],
+                },
+                {
+                    "featureId": "f3",
+                    "name": "Broken",
+                    "typeName": "extrude",
+                    "parameters": [],
+                    "suppressed": True,
+                },
                 {"featureId": "f4", "name": "ErrorFeat", "typeName": "sketch", "parameters": []},
             ],
             "featureStates": {
@@ -1343,6 +1944,112 @@ class TestPartStudioManager:
         assert result["score"] == 100
         assert result["parts_count"] == 0
         assert result["variables_count"] == 0
+
+    @pytest.mark.asyncio
+    async def test_analyze_feature_tree_body_without_mass(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test analysis when a body has no mass data."""
+        tree_data = {
+            "features": [
+                {"featureId": "f1", "name": "Sketch1", "typeName": "sketch", "parameters": []},
+            ],
+            "featureStates": {"f1": {"featureStatus": "OK"}},
+        }
+        metadata = {
+            "bodies": [
+                {"id": "b1", "name": "Part1"},
+                {"id": "b2", "name": "Part2", "mass": [{"value": 0.3}]},
+            ]
+        }
+        variables = []
+
+        onshape_client.get = AsyncMock(side_effect=[tree_data, metadata, variables, tree_data])
+
+        result = await partstudio_manager.analyze_feature_tree(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        assert result["parts_count"] == 2
+        assert result["total_mass"] == 0.3
+
+    @pytest.mark.asyncio
+    async def test_analyze_feature_tree_variables_exception(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test analyze_feature_tree handles variable fetch exception."""
+        tree_data = {
+            "features": [
+                {"featureId": "f1", "name": "Sketch1", "typeName": "sketch", "parameters": []},
+            ],
+            "featureStates": {"f1": {"featureStatus": "OK"}},
+        }
+        metadata = {"bodies": []}
+
+        async def mock_get(path, **kwargs):
+            if "variables" in path:
+                raise Exception("API error")
+            if "metadata" in path:
+                return metadata
+            return tree_data
+
+        onshape_client.get = AsyncMock(side_effect=mock_get)
+
+        result = await partstudio_manager.analyze_feature_tree(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        assert result["variables_count"] == 0
+
+    @pytest.mark.asyncio
+    async def test_analyze_feature_tree_no_variables_many_features(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test analyze_feature_tree warns when many features have no variables."""
+        tree_data = {
+            "features": [
+                {"featureId": f"f{i}", "name": f"Feat{i}", "typeName": "sketch", "parameters": []}
+                for i in range(6)
+            ],
+            "featureStates": {f"f{i}": {"featureStatus": "OK"} for i in range(6)},
+        }
+        metadata = {"bodies": []}
+        variables = []
+
+        onshape_client.get = AsyncMock(side_effect=[tree_data, metadata, variables, tree_data])
+
+        result = await partstudio_manager.analyze_feature_tree(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        assert result["feature_count"] == 6
+        assert result["variables_count"] == 0
+        assert any("variables" in w.lower() for w in result["warnings"])
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_inch_units(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test add_feature_from_prompt with inch dimensions."""
+        body_details = {"bodies": [{"faces": [{"edges": [{"id": "e1"}]}]}]}
+        onshape_client.get = AsyncMock(return_value=body_details)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "fillet_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Fillet 0.25in edges",
+        )
+
+        assert result["feature_type"] == "fillet"
+        assert result["radius"] == "0.25 in"
 
     @pytest.mark.asyncio
     async def test_create_sketch_on_geometry_success(
@@ -1408,6 +2115,40 @@ class TestPartStudioManager:
         onshape_client.post = AsyncMock(return_value=face_result)
 
         with pytest.raises(ValueError, match="Could not determine face query"):
+            await partstudio_manager.create_sketch_on_geometry(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                sample_document_ids["element_id"],
+                name="Sketch on Face",
+                source_feature_id="extrude_1",
+                sketch_data={"entities": [], "constraints": []},
+            )
+
+    @pytest.mark.asyncio
+    async def test_create_sketch_on_geometry_nondict_result(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test error when face_result is not a dict."""
+        onshape_client.post = AsyncMock(return_value=["unexpected", "list"])
+
+        with pytest.raises(ValueError, match="No faces found for feature"):
+            await partstudio_manager.create_sketch_on_geometry(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                sample_document_ids["element_id"],
+                name="Sketch on Face",
+                source_feature_id="extrude_1",
+                sketch_data={"entities": [], "constraints": []},
+            )
+
+    @pytest.mark.asyncio
+    async def test_create_sketch_on_geometry_nondict_inner_result(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test error when face_result dict has non-dict result value."""
+        onshape_client.post = AsyncMock(return_value={"result": ["not", "a", "dict"]})
+
+        with pytest.raises(ValueError, match="No faces found for feature"):
             await partstudio_manager.create_sketch_on_geometry(
                 sample_document_ids["document_id"],
                 sample_document_ids["workspace_id"],
@@ -1529,6 +2270,78 @@ class TestPartStudioManager:
         assert call_args[1]["data"]["feature"]["constraints"] == [{"constraintType": "COINCIDENT"}]
 
     @pytest.mark.asyncio
+    async def test_update_sketch_with_both_entities_and_constraints(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test update_sketch when both entities and constraints are provided."""
+        features_data = {
+            "features": [
+                {
+                    "featureId": "sketch_1",
+                    "btType": "BTMSketch-151",
+                    "featureType": "newSketch",
+                    "name": "Sketch",
+                    "suppressed": False,
+                    "parameters": [],
+                    "entities": [{"entityId": "line1"}],
+                    "constraints": [],
+                }
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=features_data)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "sketch_1"}})
+
+        new_entities = [{"entityId": "line2"}]
+        new_constraints = [{"constraintType": "PARALLEL"}]
+        await partstudio_manager.update_sketch(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            feature_id="sketch_1",
+            entities=new_entities,
+            constraints=new_constraints,
+        )
+
+        call_args = onshape_client.post.call_args
+        assert call_args[1]["data"]["feature"]["entities"] == new_entities
+        assert call_args[1]["data"]["feature"]["constraints"] == new_constraints
+
+    @pytest.mark.asyncio
+    async def test_update_sketch_preserve_entities(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test update_sketch preserves entities when only constraints change."""
+        features_data = {
+            "features": [
+                {
+                    "featureId": "sketch_1",
+                    "btType": "BTMSketch-151",
+                    "featureType": "newSketch",
+                    "name": "Sketch",
+                    "suppressed": False,
+                    "parameters": [],
+                    "entities": [{"entityId": "line1"}],
+                    "constraints": [],
+                }
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=features_data)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "sketch_1"}})
+
+        new_constraints = [{"constraintType": "PARALLEL"}]
+        await partstudio_manager.update_sketch(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            feature_id="sketch_1",
+            constraints=new_constraints,
+        )
+
+        call_args = onshape_client.post.call_args
+        assert call_args[1]["data"]["feature"]["entities"] == [{"entityId": "line1"}]
+        assert call_args[1]["data"]["feature"]["constraints"] == new_constraints
+
+    @pytest.mark.asyncio
     async def test_execute_featurescript_success(
         self, partstudio_manager, onshape_client, sample_document_ids
     ):
@@ -1570,6 +2383,21 @@ class TestPartStudioManager:
                 sample_document_ids["workspace_id"],
                 sample_document_ids["element_id"],
                 featurescript_code="function badCode() { }",
+            )
+
+    @pytest.mark.asyncio
+    async def test_execute_featurescript_fs_creation_fails(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test execute_featurescript when Feature Studio creation returns no id."""
+        onshape_client.post = AsyncMock(return_value={"error": "creation failed"})
+
+        with pytest.raises(RuntimeError, match="Failed to create Feature Studio"):
+            await partstudio_manager.execute_featurescript(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                sample_document_ids["element_id"],
+                featurescript_code="export const myFeature = defineFeature(context is Context, queries) { };",
             )
 
     @pytest.mark.asyncio
@@ -1630,3 +2458,463 @@ class TestPartStudioManager:
         assert result == expected
         call_args = onshape_client.post.call_args
         assert call_args[1]["data"]["name"] == "New Studio"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_hole_cm_units(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test hole prompt with cm units."""
+        body_details = {
+            "bodies": [
+                {
+                    "id": "b1",
+                    "faces": [
+                        {
+                            "id": "face_front",
+                            "surface": {
+                                "type": "plane",
+                                "normal": {"x": 0, "y": -1, "z": 0},
+                                "origin": {"x": 0, "y": 0, "z": 0},
+                            },
+                        }
+                    ],
+                }
+            ]
+        }
+        feature_tree = {
+            "features": [
+                {"featureId": "new_feat", "name": "Hole Sketch", "featureType": "newSketch"},
+            ],
+            "featureStates": {"new_feat": {"featureStatus": "OK"}},
+        }
+        partstudio_manager.get_body_details = AsyncMock(return_value=body_details)
+        partstudio_manager.get_feature_tree = AsyncMock(return_value=feature_tree)
+        partstudio_manager.add_feature = AsyncMock(
+            return_value={"feature": {"featureId": "new_feat"}}
+        )
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Add a 1cm hole on the front face through",
+        )
+
+        assert result["feature_type"] == "hole"
+        assert result["diameter"] == "1.0 cm"
+        assert "front" in result["plane"].lower()
+        assert result["depth_type"] == "through"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_hole_m_units(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test hole prompt with m units."""
+        body_details = {
+            "bodies": [
+                {
+                    "id": "b1",
+                    "faces": [
+                        {
+                            "id": "face_right",
+                            "surface": {
+                                "type": "plane",
+                                "normal": {"x": 1, "y": 0, "z": 0},
+                                "origin": {"x": 0, "y": 0, "z": 0},
+                            },
+                        }
+                    ],
+                }
+            ]
+        }
+        feature_tree = {
+            "features": [
+                {"featureId": "new_feat", "name": "Hole Sketch", "featureType": "newSketch"},
+            ],
+            "featureStates": {"new_feat": {"featureStatus": "OK"}},
+        }
+        partstudio_manager.get_body_details = AsyncMock(return_value=body_details)
+        partstudio_manager.get_feature_tree = AsyncMock(return_value=feature_tree)
+        partstudio_manager.add_feature = AsyncMock(
+            return_value={"feature": {"featureId": "new_feat"}}
+        )
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Add a 0.5m hole on the right face",
+        )
+
+        assert result["feature_type"] == "hole"
+        assert result["diameter"] == "0.5 m"
+        assert "right" in result["plane"].lower()
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_fillet_cm_units(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test fillet prompt with cm units."""
+        body_details = {"bodies": [{"faces": [{"edges": [{"id": "e1"}]}]}]}
+        onshape_client.get = AsyncMock(return_value=body_details)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "fillet_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Fillet 1cm radius",
+        )
+
+        assert result["feature_type"] == "fillet"
+        assert result["radius"] == "1.0 cm"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_fillet_m_units(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test fillet prompt with m units."""
+        body_details = {"bodies": [{"faces": [{"edges": [{"id": "e1"}]}]}]}
+        onshape_client.get = AsyncMock(return_value=body_details)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "fillet_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Fillet 0.1m radius",
+        )
+
+        assert result["feature_type"] == "fillet"
+        assert result["radius"] == "0.1 m"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_chamfer_cm_units(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test chamfer prompt with cm units."""
+        body_details = {"bodies": [{"faces": [{"edges": [{"id": "e1"}]}]}]}
+        onshape_client.get = AsyncMock(return_value=body_details)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "chamfer_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Chamfer 0.5cm",
+        )
+
+        assert result["feature_type"] == "chamfer"
+        assert result["distance"] == "0.5 cm"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_chamfer_m_units(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test chamfer prompt with m units."""
+        body_details = {"bodies": [{"faces": [{"edges": [{"id": "e1"}]}]}]}
+        onshape_client.get = AsyncMock(return_value=body_details)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "chamfer_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Chamfer 0.01m",
+        )
+
+        assert result["feature_type"] == "chamfer"
+        assert result["distance"] == "0.01 m"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_chamfer_inch_units(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test chamfer prompt with inch units."""
+        body_details = {"bodies": [{"faces": [{"edges": [{"id": "e1"}]}]}]}
+        onshape_client.get = AsyncMock(return_value=body_details)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "chamfer_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Chamfer 0.1in",
+        )
+
+        assert result["feature_type"] == "chamfer"
+        assert result["distance"] == "0.1 in"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_chamfer_duplicate_edges(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test chamfer deduplicates duplicate edge IDs."""
+        body_details = {
+            "bodies": [{"faces": [{"edges": [{"id": "e1"}, {"id": "e1"}, {"id": "e2"}]}]}]
+        }
+        onshape_client.get = AsyncMock(return_value=body_details)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "chamfer_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Chamfer 1mm",
+        )
+
+        assert result["feature_type"] == "chamfer"
+        assert result["edges_count"] == 2
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_hole_no_plane(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test hole prompt without specifying a plane."""
+        feature_tree = {
+            "features": [
+                {"featureId": "new_feat", "name": "Hole Sketch", "featureType": "newSketch"},
+            ],
+            "featureStates": {"new_feat": {"featureStatus": "OK"}},
+        }
+        partstudio_manager.get_feature_tree = AsyncMock(return_value=feature_tree)
+        partstudio_manager.add_feature = AsyncMock(
+            return_value={"feature": {"featureId": "new_feat"}}
+        )
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Add a 8mm hole",
+        )
+
+        assert result["feature_type"] == "hole"
+        assert "Top plane" in result["plane"]
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_fillet_duplicate_edges(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test fillet deduplicates duplicate edge IDs."""
+        body_details = {
+            "bodies": [{"faces": [{"edges": [{"id": "e1"}, {"id": "e1"}, {"id": "e2"}]}]}]
+        }
+        onshape_client.get = AsyncMock(return_value=body_details)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "fillet_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Fillet 2mm edges",
+        )
+
+        assert result["feature_type"] == "fillet"
+        assert result["edges_count"] == 2
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_extrude_cut(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test extrude prompt with cut operation."""
+        tree = {"features": [{"featureId": "f1", "name": "Sketch 1", "featureType": "sketch"}]}
+        onshape_client.get = AsyncMock(return_value=tree)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "extrude_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Extrude 5mm cut",
+        )
+
+        assert result["feature_type"] == "extrude"
+        assert result["depth"] == "5.0 mm"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_extrude_add(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test extrude prompt with add operation."""
+        tree = {"features": [{"featureId": "f1", "name": "Sketch 1", "featureType": "sketch"}]}
+        onshape_client.get = AsyncMock(return_value=tree)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "extrude_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Extrude 10mm add",
+        )
+
+        assert result["feature_type"] == "extrude"
+        assert result["depth"] == "10.0 mm"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_extrude_cm_units(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test extrude prompt with cm units."""
+        tree = {"features": [{"featureId": "f1", "name": "Sketch 1", "featureType": "sketch"}]}
+        onshape_client.get = AsyncMock(return_value=tree)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "extrude_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Extrude 2cm",
+        )
+
+        assert result["feature_type"] == "extrude"
+        assert result["depth"] == "2.0 cm"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_extrude_m_units(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test extrude prompt with m units."""
+        tree = {"features": [{"featureId": "f1", "name": "Sketch 1", "featureType": "sketch"}]}
+        onshape_client.get = AsyncMock(return_value=tree)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "extrude_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Extrude 0.1m",
+        )
+
+        assert result["feature_type"] == "extrude"
+        assert result["depth"] == "0.1 m"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_extrude_non_sketch_before(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test extrude finds sketch after skipping non-sketch features."""
+        tree = {
+            "features": [
+                {"featureId": "f1", "name": "Extrude 1", "featureType": "extrude"},
+                {"featureId": "f2", "name": "Fillet 1", "featureType": "fillet"},
+                {"featureId": "f3", "name": "Sketch 1", "featureType": "sketch"},
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=tree)
+        onshape_client.post = AsyncMock(return_value={"feature": {"featureId": "extrude_feat"}})
+
+        result = await partstudio_manager.add_feature_from_prompt(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+            "Extrude 5mm",
+        )
+
+        assert result["feature_type"] == "extrude"
+        assert result["sketch_feature_id"] == "f3"
+
+    @pytest.mark.asyncio
+    async def test_add_feature_from_prompt_fillet_no_edges_error(
+        self, partstudio_manager, onshape_client, sample_document_ids
+    ):
+        """Test fillet raises error when no edges found."""
+        body_details = {"bodies": []}
+        onshape_client.get = AsyncMock(return_value=body_details)
+
+        with pytest.raises(ValueError, match="No edges found"):
+            await partstudio_manager.add_feature_from_prompt(
+                sample_document_ids["document_id"],
+                sample_document_ids["workspace_id"],
+                sample_document_ids["element_id"],
+                "Fillet 2mm edges",
+            )
+
+    def test_compare_feature_parameters_chamfer_no_values(self, partstudio_manager):
+        """Test _compare_chamfer_params when no values present."""
+        result = partstudio_manager._compare_chamfer_params({}, {})
+        assert result["match"] is False
+
+    def test_compare_feature_parameters_extrude_no_values(self, partstudio_manager):
+        """Test _compare_extrude_params when no values present."""
+        result = partstudio_manager._compare_extrude_params({}, {})
+        assert result["match"] is False
+
+    def test_compare_feature_parameters_boolean_mismatch(self, partstudio_manager):
+        """Test _compare_boolean_params with mismatched operations."""
+        result = partstudio_manager._compare_boolean_params(
+            {"operationType": {"value": "UNION"}},
+            {"operationType": {"value": "SUBTRACT"}},
+        )
+        assert result["match"] is False
+
+    def test_compare_extrude_params_by_value(self, partstudio_manager):
+        """Test _compare_extrude_params using numeric values."""
+        result = partstudio_manager._compare_extrude_params(
+            {"depth": {"value": 10.0}},
+            {"depth": {"value": 10.0}},
+        )
+        assert result["match"] is True
+        assert result["depth_match"] is True
+
+    def test_compare_extrude_params_value_mismatch(self, partstudio_manager):
+        """Test _compare_extrude_params with mismatched values."""
+        result = partstudio_manager._compare_extrude_params(
+            {"depth": {"value": 10.0}},
+            {"depth": {"value": 20.0}},
+        )
+        assert result["match"] is False
+
+    def test_compare_fillet_params_by_value(self, partstudio_manager):
+        """Test _compare_fillet_params using numeric values."""
+        result = partstudio_manager._compare_fillet_params(
+            {"radius": {"value": 0.005}},
+            {"radius": {"value": 0.005}},
+        )
+        assert result["match"] is True
+        assert result["radius_match"] is True
+
+    def test_compare_chamfer_params_by_value(self, partstudio_manager):
+        """Test _compare_chamfer_params using numeric values."""
+        result = partstudio_manager._compare_chamfer_params(
+            {"chamferType": {"value": "equal"}, "width": {"value": 0.002}},
+            {"chamferType": {"value": "equal"}, "width": {"value": 0.002}},
+        )
+        assert result["match"] is True
+        assert result["width_match"] is True
+
+    def test_compare_chamfer_params_by_expression(self, partstudio_manager):
+        """Test _compare_chamfer_params using expressions."""
+        result = partstudio_manager._compare_chamfer_params(
+            {"chamferType": {"value": "equal"}, "width": {"expression": "2 mm"}},
+            {"chamferType": {"value": "equal"}, "width": {"expression": "2 mm"}},
+        )
+        assert result["match"] is True
+        assert result["width_match"] is True
+
+    def test_compare_feature_parameters_chamfer(self, partstudio_manager):
+        """Test _compare_feature_parameters routes to chamfer."""
+        result = partstudio_manager._compare_feature_parameters(
+            {"parameters": [{"parameterId": "width", "expression": "2 mm"}]},
+            {"parameters": [{"parameterId": "width", "expression": "2 mm"}]},
+            "chamfer",
+        )
+        assert result["match"] is True
+
+    def test_compare_feature_parameters_extrude(self, partstudio_manager):
+        """Test _compare_feature_parameters routes to extrude."""
+        result = partstudio_manager._compare_feature_parameters(
+            {"parameters": [{"parameterId": "depth", "expression": "10 mm"}]},
+            {"parameters": [{"parameterId": "depth", "expression": "10 mm"}]},
+            "extrude",
+        )
+        assert result["match"] is True
+
+    def test_compare_feature_parameters_boolean(self, partstudio_manager):
+        """Test _compare_feature_parameters routes to boolean."""
+        result = partstudio_manager._compare_feature_parameters(
+            {"parameters": [{"parameterId": "operationType", "value": "UNION"}]},
+            {"parameters": [{"parameterId": "operationType", "value": "UNION"}]},
+            "boolean",
+        )
+        assert result["match"] is True

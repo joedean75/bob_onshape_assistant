@@ -124,8 +124,12 @@ class TestBoundingBoxFromAPI:
 
     def test_parses_api_response(self):
         api_data = {
-            "lowX": -0.01, "lowY": -0.02, "lowZ": -0.03,
-            "highX": 0.01, "highY": 0.02, "highZ": 0.03,
+            "lowX": -0.01,
+            "lowY": -0.02,
+            "lowZ": -0.03,
+            "highX": 0.01,
+            "highY": 0.02,
+            "highZ": 0.03,
         }
         bbox = BoundingBox.from_api_response(api_data)
         assert bbox.low_x == -0.01
@@ -145,9 +149,7 @@ class TestFormatInterferenceResult:
         result = InterferenceResult(
             total_instances=2,
             total_pairs_checked=1,
-            overlaps=[
-                OverlapInfo("Part A", "id_a", "Part B", "id_b", 0.75, 0.5, 24.0, 9.0)
-            ],
+            overlaps=[OverlapInfo("Part A", "id_a", "Part B", "id_b", 0.75, 0.5, 24.0, 9.0)],
         )
         text = format_interference_result(result)
         assert "FOUND 1 OVERLAP" in text
@@ -167,12 +169,19 @@ class TestFormatInterferenceResult:
         result = InterferenceResult(
             total_instances=2,
             total_pairs_checked=1,
-            overlaps=[
-                OverlapInfo("A", "a", "B", "b", 0.5, 10.0, 20.0, 100.0)
-            ],
+            overlaps=[OverlapInfo("A", "a", "B", "b", 0.5, 10.0, 20.0, 100.0)],
         )
         text = format_interference_result(result)
-        assert "0.500\" along X" in text
+        assert '0.500" along X' in text
+
+    def test_suggests_z_axis_when_smallest(self):
+        result = InterferenceResult(
+            total_instances=2,
+            total_pairs_checked=1,
+            overlaps=[OverlapInfo("A", "a", "B", "b", 10.0, 10.0, 0.25, 25.0)],
+        )
+        text = format_interference_result(result)
+        assert '0.250" along Z' in text
 
 
 class TestCheckAssemblyInterference:
@@ -183,8 +192,12 @@ class TestCheckAssemblyInterference:
 
     def _make_instance(self, inst_id, name, part_id, elem_id="e1", doc_id="d"):
         return {
-            "id": inst_id, "name": name, "type": "Part",
-            "documentId": doc_id, "elementId": elem_id, "partId": part_id,
+            "id": inst_id,
+            "name": name,
+            "type": "Part",
+            "documentId": doc_id,
+            "elementId": elem_id,
+            "partId": part_id,
         }
 
     def _make_occurrence(self, inst_id, tx=0, ty=0, tz=0):
@@ -197,8 +210,12 @@ class TestCheckAssemblyInterference:
         """Create bbox API response from inch values (converted to meters)."""
         m = 0.0254
         return {
-            "lowX": lx * m, "lowY": ly * m, "lowZ": lz * m,
-            "highX": hx * m, "highY": hy * m, "highZ": hz * m,
+            "lowX": lx * m,
+            "lowY": ly * m,
+            "lowZ": lz * m,
+            "highX": hx * m,
+            "highY": hy * m,
+            "highZ": hz * m,
         }
 
     @pytest.mark.asyncio
@@ -305,5 +322,58 @@ class TestCheckAssemblyInterference:
 
         result = await check_assembly_interference(mock_asm, mock_ps, "d", "w", "e")
 
+        assert result.total_instances == 1
+        assert result.total_pairs_checked == 0
+
+    @pytest.mark.asyncio
+    async def test_missing_elem_or_part_id_skipped(self):
+        mock_asm = AsyncMock()
+        mock_ps = AsyncMock()
+
+        mock_asm.get_assembly_definition.return_value = self._make_assembly_data(
+            instances=[
+                self._make_instance("i1", "Good", "p1"),
+                {"id": "i2", "name": "NoPart", "type": "Part"},
+                {"id": "i3", "name": "NoElem", "type": "Part", "partId": "p2"},
+            ],
+            occurrences=[
+                self._make_occurrence("i1"),
+                self._make_occurrence("i2"),
+                self._make_occurrence("i3"),
+            ],
+        )
+        mock_ps.get_part_bounding_box.return_value = self._inch_bbox(0, 0, 0, 1, 1, 1)
+
+        result = await check_assembly_interference(mock_asm, mock_ps, "d", "w", "e")
+
+        assert result.total_instances == 1
+        mock_ps.get_part_bounding_box.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_bbox_exception_skips_part(self):
+        mock_asm = AsyncMock()
+        mock_ps = AsyncMock()
+
+        mock_asm.get_assembly_definition.return_value = self._make_assembly_data(
+            instances=[
+                self._make_instance("i1", "Good", "p1"),
+                self._make_instance("i2", "BadBBox", "p2"),
+            ],
+            occurrences=[
+                self._make_occurrence("i1"),
+                self._make_occurrence("i2"),
+            ],
+        )
+
+        def bbox_side_effect(doc, ws, elem, part):
+            if part == "p2":
+                raise RuntimeError("bbox failure")
+            return self._inch_bbox(0, 0, 0, 1, 1, 1)
+
+        mock_ps.get_part_bounding_box.side_effect = bbox_side_effect
+
+        result = await check_assembly_interference(mock_asm, mock_ps, "d", "w", "e")
+
+        # Only i1 should be in world_bboxes; i2 skipped due to exception
         assert result.total_instances == 1
         assert result.total_pairs_checked == 0

@@ -6,7 +6,7 @@ import hmac
 import os
 import uuid
 import httpx
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel
 from loguru import logger
 
@@ -49,12 +49,13 @@ class OnshapeClient:
         await self.close()
         return False
 
-    def _ensure_client(self):
+    def _ensure_client(self) -> httpx.AsyncClient:
         """Ensure HTTP client is initialized."""
         if self._client is None:
             # Create client if not using context manager (backwards compatibility)
             self._client = httpx.AsyncClient(timeout=30.0)
             self._own_client = True
+        return self._client
 
     def _build_auth_headers(
         self,
@@ -167,18 +168,18 @@ class OnshapeClient:
             "Accept": "application/json;charset=UTF-8; qs=0.09",
         }
 
-        self._ensure_client()
+        client = self._ensure_client()
         logger.debug(f"GET {url} with params: {self._sanitize_for_logging(params)}")
-        response = await self._client.get(url, params=params, headers=headers)
+        response = await client.get(url, params=params, headers=headers)
         response.raise_for_status()
         result = response.json()
         logger.debug(f"GET {url} response: {self._sanitize_for_logging(result, max_length=500)}")
-        return result
+        return result  # type: ignore[no-any-return]
 
     async def post(
         self,
         path: str,
-        data: Optional[Dict[str, Any]] = None,
+        data: Optional[Dict[str, Any] | List[Any]] = None,
         params: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Make a POST request to Onshape API.
@@ -201,10 +202,10 @@ class OnshapeClient:
             "Content-Type": content_type,
         }
 
-        self._ensure_client()
+        client = self._ensure_client()
         logger.debug(f"POST {url} with params: {self._sanitize_for_logging(params)}")
         logger.debug(f"POST {url} data: {self._sanitize_for_logging(data, max_length=1000)}")
-        response = await self._client.post(url, json=data, params=params, headers=headers)
+        response = await client.post(url, json=data, params=params, headers=headers)
 
         # Log error details if request failed
         if response.status_code >= 400:
@@ -224,7 +225,7 @@ class OnshapeClient:
             return {}
         result = response.json()
         logger.debug(f"POST {url} response: {self._sanitize_for_logging(result, max_length=500)}")
-        return result
+        return result  # type: ignore[no-any-return]
 
     async def post_multipart(
         self,
@@ -262,11 +263,11 @@ class OnshapeClient:
         if content_type is None:
             content_type = "application/octet-stream"
 
-        self._ensure_client()
+        client = self._ensure_client()
         with open(file_path, "rb") as f:
             files = {"file": (filename, f, content_type)}
             logger.debug(f"POST multipart {url} file={file_path}")
-            response = await self._client.post(url, files=files, params=params, headers=headers)
+            response = await client.post(url, files=files, params=params, headers=headers)
 
         if response.status_code >= 400:
             try:
@@ -282,7 +283,7 @@ class OnshapeClient:
         response.raise_for_status()
         if not response.content:
             return {}
-        return response.json()
+        return response.json()  # type: ignore[no-any-return]  # type: ignore[no-any-return]
 
     async def delete(self, path: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Make a DELETE request to Onshape API.
@@ -302,12 +303,12 @@ class OnshapeClient:
             "Accept": "application/json;charset=UTF-8; qs=0.09",
         }
 
-        self._ensure_client()
-        response = await self._client.delete(url, params=params, headers=headers)
+        client = self._ensure_client()
+        response = await client.delete(url, params=params, headers=headers)
         response.raise_for_status()
         if not response.content:
             return {}
-        return response.json()
+        return response.json()  # type: ignore[no-any-return]
 
     async def close(self):
         """Close the HTTP client and clean up resources."""

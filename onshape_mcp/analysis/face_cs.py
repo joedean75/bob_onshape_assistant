@@ -122,6 +122,13 @@ async def query_face_coordinate_system(
     """
     from ..builders.mate import MateConnectorBuilder
 
+    if not document_id or not workspace_id or not element_id:
+        raise ValueError("document_id, workspace_id, and element_id are required.")
+    if not instance_id:
+        raise ValueError("instance_id is required.")
+    if not face_id:
+        raise ValueError("face_id is required.")
+
     mc = MateConnectorBuilder(
         name="__temp_cs_query__",
         face_id=face_id,

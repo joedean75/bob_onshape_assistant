@@ -55,5 +55,8 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')" || exit 1
 
-# Run the MCP server
-CMD ["python", "-m", "onshape_mcp.server"]
+# Run the MCP server with gunicorn + uvicorn workers for production
+# Workers = 2x CPU cores + 1 (standard gunicorn formula); overridden by env
+ENV GUNICORN_WORKERS=3
+ENV GUNICORN_TIMEOUT=60
+CMD ["sh", "-c", "gunicorn onshape_mcp.server:sse_app -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:${MCP_PORT:-8080} --workers ${GUNICORN_WORKERS} --timeout ${GUNICORN_TIMEOUT} --access-logfile - --error-logfile -"]

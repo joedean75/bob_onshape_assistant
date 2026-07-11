@@ -43,6 +43,7 @@ from .builders.pattern import LinearPatternBuilder, CircularPatternBuilder
 from .builders.boolean import BooleanBuilder, BooleanType
 from .analysis.interference import check_assembly_interference, format_interference_result
 from .analysis.positioning import get_assembly_positions, set_absolute_position, align_to_face
+from .analysis.geometry_resolver import GeometryResolver
 from .audit import AuditLogger
 from .macros import MacroRecorder
 
@@ -59,11 +60,18 @@ _current_api_key: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 
 # Configure loguru to output to stderr
 logger.remove()  # Remove default handler
-logger.add(
-    sys.stderr,
-    level="DEBUG",
-    format="<green>{time:HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan> - <level>{message}</level>",
-)
+if os.getenv("OSA_LOG_FORMAT", "text").lower() == "json":
+    logger.add(
+        sys.stderr,
+        level=os.getenv("OSA_LOG_LEVEL", "INFO"),
+        serialize=True,
+    )
+else:
+    logger.add(
+        sys.stderr,
+        level=os.getenv("OSA_LOG_LEVEL", "INFO"),
+        format="<green>{time:HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan> - <level>{message}</level>",
+    )
 
 
 # Initialize server
@@ -84,6 +92,7 @@ if not _ak or not _sk:
 credentials = OnshapeCredentials(access_key=_ak, secret_key=_sk)
 client = OnshapeClient(credentials)
 partstudio_manager = PartStudioManager(client)
+geometry_resolver = GeometryResolver(partstudio_manager)
 variable_manager = VariableManager(client)
 document_manager = DocumentManager(client)
 assembly_manager = AssemblyManager(client)
@@ -111,8 +120,16 @@ async def list_tools() -> list[Tool]:
                     "plane": {
                         "type": "string",
                         "enum": ["Front", "Top", "Right"],
-                        "description": "Sketch plane",
+                        "description": "Sketch plane (default). Ignored if faceId or faceDescription is provided.",
                         "default": "Front",
+                    },
+                    "faceId": {
+                        "type": "string",
+                        "description": "Optional deterministic face ID to sketch on. Mutually exclusive with plane and faceDescription.",
+                    },
+                    "faceDescription": {
+                        "type": "string",
+                        "description": "Optional face description such as 'top', 'front', 'largest', 'normal +Z'. Resolved via bodydetails. Mutually exclusive with faceId.",
                     },
                     "corner1": {
                         "type": "array",
@@ -166,6 +183,17 @@ async def list_tools() -> list[Tool]:
                         "type": "boolean",
                         "description": "Reverse extrude direction (flip normal). Useful for etching opposite faces from the same sketch plane.",
                         "default": False,
+                    },
+                    "regionIndex": {
+                        "type": "integer",
+                        "description": "Optional 0-based sketch region index to extrude a specific closed region.",
+                    },
+                    "regionPoint": {
+                        "type": "array",
+                        "items": {"type": "number"},
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "description": "Optional [x, y] point in inches inside the sketch region to extrude.",
                     },
                 },
                 "required": ["documentId", "workspaceId", "elementId", "sketchFeatureId", "depth"],
@@ -1465,6 +1493,14 @@ async def list_tools() -> list[Tool]:
                         "type": "string",
                         "description": "Face deterministic ID (from Part Studio body details)",
                     },
+                    "faceDescription": {
+                        "type": "string",
+                        "description": "Optional face description such as 'top', 'front', 'largest', 'normal +Z'. Requires partStudioElementId to resolve.",
+                    },
+                    "partStudioElementId": {
+                        "type": "string",
+                        "description": "Part Studio element ID containing the instance's geometry. Required when using faceDescription.",
+                    },
                     "name": {
                         "type": "string",
                         "description": "Mate connector name",
@@ -1503,7 +1539,7 @@ async def list_tools() -> list[Tool]:
         # === Sketch Tools ===
         Tool(
             name="create_sketch_circle",
-            description="Create a circular sketch on a standard plane",
+            description="Create a circular sketch on a standard plane or on a face",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -1514,8 +1550,16 @@ async def list_tools() -> list[Tool]:
                     "plane": {
                         "type": "string",
                         "enum": ["Front", "Top", "Right"],
-                        "description": "Sketch plane",
+                        "description": "Sketch plane (default). Ignored if faceId or faceDescription is provided.",
                         "default": "Front",
+                    },
+                    "faceId": {
+                        "type": "string",
+                        "description": "Optional deterministic face ID to sketch on. Mutually exclusive with plane and faceDescription.",
+                    },
+                    "faceDescription": {
+                        "type": "string",
+                        "description": "Optional face description such as 'top', 'front', 'largest', 'normal +Z'. Resolved via bodydetails. Mutually exclusive with faceId.",
                     },
                     "centerX": {
                         "type": "number",
@@ -1534,7 +1578,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="create_sketch_line",
-            description="Create a line sketch on a standard plane",
+            description="Create a line sketch on a standard plane or on a face",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -1545,8 +1589,16 @@ async def list_tools() -> list[Tool]:
                     "plane": {
                         "type": "string",
                         "enum": ["Front", "Top", "Right"],
-                        "description": "Sketch plane",
+                        "description": "Sketch plane (default). Ignored if faceId or faceDescription is provided.",
                         "default": "Front",
+                    },
+                    "faceId": {
+                        "type": "string",
+                        "description": "Optional deterministic face ID to sketch on. Mutually exclusive with plane and faceDescription.",
+                    },
+                    "faceDescription": {
+                        "type": "string",
+                        "description": "Optional face description such as 'top', 'front', 'largest', 'normal +Z'. Resolved via bodydetails. Mutually exclusive with faceId.",
                     },
                     "startPoint": {
                         "type": "array",
@@ -1568,7 +1620,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="create_sketch_arc",
-            description="Create an arc sketch on a standard plane",
+            description="Create an arc sketch on a standard plane or on a face",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -1579,8 +1631,16 @@ async def list_tools() -> list[Tool]:
                     "plane": {
                         "type": "string",
                         "enum": ["Front", "Top", "Right"],
-                        "description": "Sketch plane",
+                        "description": "Sketch plane (default). Ignored if faceId or faceDescription is provided.",
                         "default": "Front",
+                    },
+                    "faceId": {
+                        "type": "string",
+                        "description": "Optional deterministic face ID to sketch on. Mutually exclusive with plane and faceDescription.",
+                    },
+                    "faceDescription": {
+                        "type": "string",
+                        "description": "Optional face description such as 'top', 'front', 'largest', 'normal +Z'. Resolved via bodydetails. Mutually exclusive with faceId.",
                     },
                     "centerX": {
                         "type": "number",
@@ -2308,53 +2368,96 @@ async def _create_mate(
         first_offset: Optional (x, y, z) offset in inches from first face centroid
         second_offset: Optional (x, y, z) offset in inches from second face centroid
 
-    Returns the mate feature ID.
+    Returns:
+        Mate feature ID.
+
+    Raises:
+        ValueError: If inputs are invalid.
+        RuntimeError: If mate connectors are created but the final mate cannot be
+            created. The temporary mate connectors are cleaned up in this case.
     """
-    # Create explicit mate connector on a face of the first instance
-    mc1 = MateConnectorBuilder(
-        name=f"{mate_name} - MC1",
-        face_id=first_face_id,
-        occurrence_path=[first_instance_id],
-    )
-    if first_offset:
-        mc1.set_translation(*first_offset)
-    result1 = await assembly_manager.add_feature(
-        document_id=document_id,
-        workspace_id=workspace_id,
-        element_id=element_id,
-        feature_data=mc1.build(),
-    )
-    mc1_id = result1.get("feature", {}).get("featureId", "unknown")
+    if not first_instance_id or not second_instance_id:
+        raise ValueError("Both firstInstanceId and secondInstanceId are required.")
+    if first_instance_id == second_instance_id:
+        raise ValueError("firstInstanceId and secondInstanceId must be different instances.")
+    if not first_face_id or not second_face_id:
+        raise ValueError("Both firstFaceId and secondFaceId are required.")
 
-    # Create explicit mate connector on a face of the second instance
-    mc2 = MateConnectorBuilder(
-        name=f"{mate_name} - MC2",
-        face_id=second_face_id,
-        occurrence_path=[second_instance_id],
-    )
-    if second_offset:
-        mc2.set_translation(*second_offset)
-    result2 = await assembly_manager.add_feature(
-        document_id=document_id,
-        workspace_id=workspace_id,
-        element_id=element_id,
-        feature_data=mc2.build(),
-    )
-    mc2_id = result2.get("feature", {}).get("featureId", "unknown")
-
-    # Create the mate referencing the explicit mate connectors
-    mate = MateBuilder(name=mate_name, mate_type=mate_type)
-    mate.set_first_connector(mc1_id)
-    mate.set_second_connector(mc2_id)
+    # Pre-validate the mate so we don't create partial state if limits are bad.
+    preview_mate = MateBuilder(name=mate_name, mate_type=mate_type)
+    preview_mate.set_first_connector("preview")
+    preview_mate.set_second_connector("preview")
     if min_limit is not None and max_limit is not None:
-        mate.set_limits(min_limit, max_limit)
-    result = await assembly_manager.add_feature(
-        document_id=document_id,
-        workspace_id=workspace_id,
-        element_id=element_id,
-        feature_data=mate.build(),
-    )
-    return result.get("feature", {}).get("featureId", "unknown")
+        preview_mate.set_limits(min_limit, max_limit)
+    preview_mate.validate()
+
+    created_mc_ids: list[str] = []
+
+    try:
+        # Create explicit mate connector on a face of the first instance
+        mc1 = MateConnectorBuilder(
+            name=f"{mate_name} - MC1",
+            face_id=first_face_id,
+            occurrence_path=[first_instance_id],
+        )
+        if first_offset:
+            mc1.set_translation(*first_offset)
+        result1 = await assembly_manager.add_feature(
+            document_id=document_id,
+            workspace_id=workspace_id,
+            element_id=element_id,
+            feature_data=mc1.build(),
+        )
+        mc1_id = result1.get("feature", {}).get("featureId", "unknown")
+        if mc1_id and mc1_id != "unknown":
+            created_mc_ids.append(mc1_id)
+
+        # Create explicit mate connector on a face of the second instance
+        mc2 = MateConnectorBuilder(
+            name=f"{mate_name} - MC2",
+            face_id=second_face_id,
+            occurrence_path=[second_instance_id],
+        )
+        if second_offset:
+            mc2.set_translation(*second_offset)
+        result2 = await assembly_manager.add_feature(
+            document_id=document_id,
+            workspace_id=workspace_id,
+            element_id=element_id,
+            feature_data=mc2.build(),
+        )
+        mc2_id = result2.get("feature", {}).get("featureId", "unknown")
+        if mc2_id and mc2_id != "unknown":
+            created_mc_ids.append(mc2_id)
+
+        # Create the mate referencing the explicit mate connectors
+        mate = MateBuilder(name=mate_name, mate_type=mate_type)
+        mate.set_first_connector(mc1_id)
+        mate.set_second_connector(mc2_id)
+        if min_limit is not None and max_limit is not None:
+            mate.set_limits(min_limit, max_limit)
+        result = await assembly_manager.add_feature(
+            document_id=document_id,
+            workspace_id=workspace_id,
+            element_id=element_id,
+            feature_data=mate.build(),
+        )
+        mate_id = result.get("feature", {}).get("featureId", "unknown")
+        if not mate_id or mate_id == "unknown":
+            raise RuntimeError(
+                "Mate creation did not return a feature ID. The mate may have failed silently."
+            )
+        return mate_id
+    except Exception:
+        # Best-effort cleanup of any mate connectors we created before the failure.
+        for mc_id in created_mc_ids:
+            try:
+                await assembly_manager.delete_feature(document_id, workspace_id, element_id, mc_id)
+            except Exception as cleanup_err:
+                logger.warning(
+                    f"Failed to clean up mate connector {mc_id} after mate creation failure: {cleanup_err}"
+                )
+        raise
 
 
 async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
@@ -2362,22 +2465,38 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
 
     if name == "create_sketch_rectangle":
         try:
-            # Get the plane name and resolve its ID
+            doc_id = arguments["documentId"]
+            ws_id = arguments["workspaceId"]
+            elem_id = arguments["elementId"]
+            sketch_name = arguments.get("name", "Sketch")
+
+            # Resolve sketch plane: explicit face ID, face description, or standard plane.
+            face_id = arguments.get("faceId")
+            face_description = arguments.get("faceDescription")
             plane_name = arguments.get("plane", "Front")
-            plane = SketchPlane[plane_name.upper()]
 
-            # Resolve the plane ID from Onshape
-            plane_id = await partstudio_manager.get_plane_id(
-                arguments["documentId"],
-                arguments["workspaceId"],
-                arguments["elementId"],
-                plane_name,
-            )
+            if face_id and face_description:
+                raise ValueError("Provide either faceId or faceDescription, not both.")
 
-            # Build sketch with rectangle
-            sketch = SketchBuilder(
-                name=arguments.get("name", "Sketch"), plane=plane, plane_id=plane_id
-            )
+            if face_id:
+                resolved_face_id = await geometry_resolver.resolve_face_id(
+                    doc_id, ws_id, elem_id, face_id
+                )
+                sketch = SketchBuilder(name=sketch_name, face_id=resolved_face_id)
+                location_label = f"face {resolved_face_id}"
+            elif face_description:
+                resolved_face_id = await geometry_resolver.resolve_face_id(
+                    doc_id, ws_id, elem_id, face_description
+                )
+                sketch = SketchBuilder(name=sketch_name, face_id=resolved_face_id)
+                location_label = f"face '{face_description}' ({resolved_face_id})"
+            else:
+                plane = SketchPlane[plane_name.upper()]
+                plane_id = await geometry_resolver.resolve_plane_id(
+                    doc_id, ws_id, elem_id, plane_name
+                )
+                sketch = SketchBuilder(name=sketch_name, plane=plane, plane_id=plane_id)
+                location_label = f"{plane_name} plane"
 
             sketch.add_rectangle(
                 corner1=tuple(arguments["corner1"]),
@@ -2386,24 +2505,29 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
                 variable_height=arguments.get("variableHeight"),
             )
 
-            # Add feature to Part Studio
             feature_data = sketch.build()
-            result = await partstudio_manager.add_feature(
-                arguments["documentId"],
-                arguments["workspaceId"],
-                arguments["elementId"],
-                feature_data,
-            )
-
+            result = await partstudio_manager.add_feature(doc_id, ws_id, elem_id, feature_data)
             feature_id = result.get("feature", {}).get("featureId", "unknown")
+
+            # Pre-flight: verify the sketch is OK before reporting success.
+            ok_ids, failed_ids = await geometry_resolver.verify_feature_state(
+                doc_id, ws_id, elem_id, [feature_id]
+            )
+            if failed_ids:
+                raise ValueError(
+                    f"Sketch feature {feature_id} did not reach OK state. "
+                    f"Check geometry and parameters."
+                )
+
             return [
                 TextContent(
                     type="text",
-                    text=f"Created sketch '{arguments.get('name', 'Sketch')}' with rectangle on {plane_name} plane. Feature ID: {feature_id}",
+                    text=f"Created sketch '{sketch_name}' with rectangle on {location_label}. Feature ID: {feature_id}",
                 )
             ]
 
         except Exception as e:
+            logger.exception("Error creating sketch rectangle")
             return [
                 TextContent(
                     type="text",
@@ -2413,30 +2537,56 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
 
     elif name == "create_extrude":
         try:
-            # Build extrude
+            doc_id = arguments["documentId"]
+            ws_id = arguments["workspaceId"]
+            elem_id = arguments["elementId"]
+
+            # Resolve sketch reference if it's a name or description instead of an ID.
+            sketch_ref = arguments["sketchFeatureId"]
+            sketch_feature_id = await geometry_resolver.resolve_sketch_feature_id(
+                doc_id, ws_id, elem_id, sketch_ref
+            )
+
+            # Validate the source sketch exists and is healthy.
+            await geometry_resolver.validate_feature_exists(
+                doc_id, ws_id, elem_id, sketch_feature_id, expected_type="newSketch"
+            )
+
             op_type = ExtrudeType[arguments.get("operationType", "NEW")]
+            region_index = arguments.get("regionIndex")
+            region_point = arguments.get("regionPoint")
+            if region_point is not None:
+                region_point = tuple(region_point)
+
             extrude = ExtrudeBuilder(
                 name=arguments.get("name", "Extrude"),
-                sketch_feature_id=arguments["sketchFeatureId"],
+                sketch_feature_id=sketch_feature_id,
                 operation_type=op_type,
                 opposite_direction=arguments.get("oppositeDirection", False),
+                region_index=region_index,
+                region_point=region_point,
             )
 
             extrude.set_depth(arguments["depth"], variable_name=arguments.get("variableDepth"))
 
-            # Add feature to Part Studio
             feature_data = extrude.build()
-            result = await partstudio_manager.add_feature(
-                arguments["documentId"],
-                arguments["workspaceId"],
-                arguments["elementId"],
-                feature_data,
+            result = await partstudio_manager.add_feature(doc_id, ws_id, elem_id, feature_data)
+            feature_id = result.get("featureId", "unknown")
+
+            # Pre-flight: verify the extrude and source sketch are OK.
+            ok_ids, failed_ids = await geometry_resolver.verify_feature_state(
+                doc_id, ws_id, elem_id, [sketch_feature_id, feature_id]
             )
+            if failed_ids:
+                raise ValueError(
+                    f"Extrude or source sketch did not reach OK state. "
+                    f"Failed feature IDs: {failed_ids}"
+                )
 
             return [
                 TextContent(
                     type="text",
-                    text=f"Created extrude '{arguments.get('name', 'Extrude')}'. Feature ID: {result.get('featureId', 'unknown')}",
+                    text=f"Created extrude '{arguments.get('name', 'Extrude')}' from sketch {sketch_feature_id}. Feature ID: {feature_id}",
                 )
             ]
         except httpx.HTTPStatusError as e:
@@ -2510,11 +2660,11 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
     elif name == "create_thicken":
         try:
             # Build thicken
-            op_type = ThickenType[arguments.get("operationType", "NEW")]
+            thicken_op_type = ThickenType[arguments.get("operationType", "NEW")]
             thicken = ThickenBuilder(
                 name=arguments.get("name", "Thicken"),
                 sketch_feature_id=arguments["sketchFeatureId"],
-                operation_type=op_type,
+                operation_type=thicken_op_type,
             )
 
             thicken.set_thickness(
@@ -3160,8 +3310,8 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
                     lines.append(f"  - {s['reason']}")
                 if result["errors"]:
                     lines.append(f"Errors: {len(result['errors'])}")
-                    for e in result["errors"]:
-                        lines.append(f"  - {e['error']}")
+                    for err_item in result["errors"]:
+                        lines.append(f"  - {err_item['error']}")
             return [TextContent(type="text", text="\n".join(lines))]
         except httpx.HTTPStatusError as e:
             return [
@@ -3401,7 +3551,7 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
 
                 if elements:
                     text_parts.append("  Element types:")
-                    elem_types = {}
+                    elem_types: dict[str, int] = {}
                     for elem in elements:
                         elem_types[elem.element_type] = elem_types.get(elem.element_type, 0) + 1
 
@@ -3582,9 +3732,7 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
                 "",
             ]
             for item in result["bom"]:
-                line = (
-                    f"• {item['name']} × {item['quantity']}"
-                )
+                line = f"• {item['name']} × {item['quantity']}"
                 if item.get("part_number"):
                     line += f" | PN: {item['part_number']}"
                 if item.get("material"):
@@ -4308,10 +4456,33 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
 
     elif name == "create_mate_connector":
         try:
+            doc_id = arguments["documentId"]
+            ws_id = arguments["workspaceId"]
+            asm_id = arguments["elementId"]
+            instance_id = arguments["instanceId"]
+            face_id = arguments.get("faceId")
+            face_description = arguments.get("faceDescription")
+            ps_elem_id = arguments.get("partStudioElementId")
+
+            if face_id and face_description:
+                raise ValueError("Provide either faceId or faceDescription, not both.")
+
+            if face_description:
+                if not ps_elem_id:
+                    raise ValueError(
+                        "partStudioElementId is required when using faceDescription for a mate connector."
+                    )
+                resolved_face_id = await geometry_resolver.resolve_face_id(
+                    doc_id, ws_id, ps_elem_id, face_description
+                )
+                face_id = resolved_face_id
+            elif not face_id:
+                raise ValueError("faceId is required for create_mate_connector.")
+
             mc = MateConnectorBuilder(
                 name=arguments.get("name", "Mate connector"),
-                face_id=arguments["faceId"],
-                occurrence_path=[arguments["instanceId"]],
+                face_id=face_id,
+                occurrence_path=[instance_id],
             )
             if arguments.get("flipPrimary"):
                 mc.set_flip_primary(True)
@@ -4324,16 +4495,16 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
             if ox != 0 or oy != 0 or oz != 0:
                 mc.set_translation(ox, oy, oz)
             result = await assembly_manager.add_feature(
-                document_id=arguments["documentId"],
-                workspace_id=arguments["workspaceId"],
-                element_id=arguments["elementId"],
+                document_id=doc_id,
+                workspace_id=ws_id,
+                element_id=asm_id,
                 feature_data=mc.build(),
             )
             feature_id = result.get("feature", {}).get("featureId", "unknown")
             return [
                 TextContent(
                     type="text",
-                    text=f"Created mate connector '{arguments.get('name', 'Mate connector')}' on instance {arguments['instanceId']}. Feature ID: {feature_id}",
+                    text=f"Created mate connector '{arguments.get('name', 'Mate connector')}' on instance {instance_id}. Feature ID: {feature_id}",
                 )
             ]
         except ValueError as e:
@@ -4359,85 +4530,140 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
 
     elif name == "create_sketch_circle":
         try:
+            doc_id = arguments["documentId"]
+            ws_id = arguments["workspaceId"]
+            elem_id = arguments["elementId"]
+            sketch_name = arguments.get("name", "Sketch")
+
+            face_id = arguments.get("faceId")
+            face_description = arguments.get("faceDescription")
             plane_name = arguments.get("plane", "Front")
-            plane = SketchPlane[plane_name.upper()]
-            plane_id = await partstudio_manager.get_plane_id(
-                arguments["documentId"],
-                arguments["workspaceId"],
-                arguments["elementId"],
-                plane_name,
-            )
-            sketch = SketchBuilder(
-                name=arguments.get("name", "Sketch"), plane=plane, plane_id=plane_id
-            )
+
+            if face_id and face_description:
+                raise ValueError("Provide either faceId or faceDescription, not both.")
+
+            if face_id:
+                resolved_face_id = await geometry_resolver.resolve_face_id(
+                    doc_id, ws_id, elem_id, face_id
+                )
+                sketch = SketchBuilder(name=sketch_name, face_id=resolved_face_id)
+                location_label = f"face {resolved_face_id}"
+            elif face_description:
+                resolved_face_id = await geometry_resolver.resolve_face_id(
+                    doc_id, ws_id, elem_id, face_description
+                )
+                sketch = SketchBuilder(name=sketch_name, face_id=resolved_face_id)
+                location_label = f"face '{face_description}' ({resolved_face_id})"
+            else:
+                plane = SketchPlane[plane_name.upper()]
+                plane_id = await geometry_resolver.resolve_plane_id(
+                    doc_id, ws_id, elem_id, plane_name
+                )
+                sketch = SketchBuilder(name=sketch_name, plane=plane, plane_id=plane_id)
+                location_label = f"{plane_name} plane"
+
             sketch.add_circle(
                 center=(arguments.get("centerX", 0), arguments.get("centerY", 0)),
                 radius=arguments["radius"],
             )
             feature_data = sketch.build()
-            result = await partstudio_manager.add_feature(
-                arguments["documentId"],
-                arguments["workspaceId"],
-                arguments["elementId"],
-                feature_data,
-            )
+            result = await partstudio_manager.add_feature(doc_id, ws_id, elem_id, feature_data)
             feature_id = result.get("feature", {}).get("featureId", "unknown")
             return [
                 TextContent(
                     type="text",
-                    text=f"Created sketch with circle on {plane_name} plane. Feature ID: {feature_id}",
+                    text=f"Created sketch with circle on {location_label}. Feature ID: {feature_id}",
                 )
             ]
         except Exception as e:
+            logger.exception("Error creating sketch circle")
             return [TextContent(type="text", text=f"Error creating sketch circle: {str(e)}")]
 
     elif name == "create_sketch_line":
         try:
+            doc_id = arguments["documentId"]
+            ws_id = arguments["workspaceId"]
+            elem_id = arguments["elementId"]
+            sketch_name = arguments.get("name", "Sketch")
+
+            face_id = arguments.get("faceId")
+            face_description = arguments.get("faceDescription")
             plane_name = arguments.get("plane", "Front")
-            plane = SketchPlane[plane_name.upper()]
-            plane_id = await partstudio_manager.get_plane_id(
-                arguments["documentId"],
-                arguments["workspaceId"],
-                arguments["elementId"],
-                plane_name,
-            )
-            sketch = SketchBuilder(
-                name=arguments.get("name", "Sketch"), plane=plane, plane_id=plane_id
-            )
+
+            if face_id and face_description:
+                raise ValueError("Provide either faceId or faceDescription, not both.")
+
+            if face_id:
+                resolved_face_id = await geometry_resolver.resolve_face_id(
+                    doc_id, ws_id, elem_id, face_id
+                )
+                sketch = SketchBuilder(name=sketch_name, face_id=resolved_face_id)
+                location_label = f"face {resolved_face_id}"
+            elif face_description:
+                resolved_face_id = await geometry_resolver.resolve_face_id(
+                    doc_id, ws_id, elem_id, face_description
+                )
+                sketch = SketchBuilder(name=sketch_name, face_id=resolved_face_id)
+                location_label = f"face '{face_description}' ({resolved_face_id})"
+            else:
+                plane = SketchPlane[plane_name.upper()]
+                plane_id = await geometry_resolver.resolve_plane_id(
+                    doc_id, ws_id, elem_id, plane_name
+                )
+                sketch = SketchBuilder(name=sketch_name, plane=plane, plane_id=plane_id)
+                location_label = f"{plane_name} plane"
+
             sketch.add_line(
                 start=tuple(arguments["startPoint"]),
                 end=tuple(arguments["endPoint"]),
             )
             feature_data = sketch.build()
-            result = await partstudio_manager.add_feature(
-                arguments["documentId"],
-                arguments["workspaceId"],
-                arguments["elementId"],
-                feature_data,
-            )
+            result = await partstudio_manager.add_feature(doc_id, ws_id, elem_id, feature_data)
             feature_id = result.get("feature", {}).get("featureId", "unknown")
             return [
                 TextContent(
                     type="text",
-                    text=f"Created sketch with line on {plane_name} plane. Feature ID: {feature_id}",
+                    text=f"Created sketch with line on {location_label}. Feature ID: {feature_id}",
                 )
             ]
         except Exception as e:
+            logger.exception("Error creating sketch line")
             return [TextContent(type="text", text=f"Error creating sketch line: {str(e)}")]
 
     elif name == "create_sketch_arc":
         try:
+            doc_id = arguments["documentId"]
+            ws_id = arguments["workspaceId"]
+            elem_id = arguments["elementId"]
+            sketch_name = arguments.get("name", "Sketch")
+
+            face_id = arguments.get("faceId")
+            face_description = arguments.get("faceDescription")
             plane_name = arguments.get("plane", "Front")
-            plane = SketchPlane[plane_name.upper()]
-            plane_id = await partstudio_manager.get_plane_id(
-                arguments["documentId"],
-                arguments["workspaceId"],
-                arguments["elementId"],
-                plane_name,
-            )
-            sketch = SketchBuilder(
-                name=arguments.get("name", "Sketch"), plane=plane, plane_id=plane_id
-            )
+
+            if face_id and face_description:
+                raise ValueError("Provide either faceId or faceDescription, not both.")
+
+            if face_id:
+                resolved_face_id = await geometry_resolver.resolve_face_id(
+                    doc_id, ws_id, elem_id, face_id
+                )
+                sketch = SketchBuilder(name=sketch_name, face_id=resolved_face_id)
+                location_label = f"face {resolved_face_id}"
+            elif face_description:
+                resolved_face_id = await geometry_resolver.resolve_face_id(
+                    doc_id, ws_id, elem_id, face_description
+                )
+                sketch = SketchBuilder(name=sketch_name, face_id=resolved_face_id)
+                location_label = f"face '{face_description}' ({resolved_face_id})"
+            else:
+                plane = SketchPlane[plane_name.upper()]
+                plane_id = await geometry_resolver.resolve_plane_id(
+                    doc_id, ws_id, elem_id, plane_name
+                )
+                sketch = SketchBuilder(name=sketch_name, plane=plane, plane_id=plane_id)
+                location_label = f"{plane_name} plane"
+
             sketch.add_arc(
                 center=(arguments.get("centerX", 0), arguments.get("centerY", 0)),
                 radius=arguments["radius"],
@@ -4445,20 +4671,16 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
                 end_angle=arguments.get("endAngle", 180),
             )
             feature_data = sketch.build()
-            result = await partstudio_manager.add_feature(
-                arguments["documentId"],
-                arguments["workspaceId"],
-                arguments["elementId"],
-                feature_data,
-            )
+            result = await partstudio_manager.add_feature(doc_id, ws_id, elem_id, feature_data)
             feature_id = result.get("feature", {}).get("featureId", "unknown")
             return [
                 TextContent(
                     type="text",
-                    text=f"Created sketch with arc on {plane_name} plane. Feature ID: {feature_id}",
+                    text=f"Created sketch with arc on {location_label}. Feature ID: {feature_id}",
                 )
             ]
         except Exception as e:
+            logger.exception("Error creating sketch arc")
             return [TextContent(type="text", text=f"Error creating sketch arc: {str(e)}")]
 
     elif name == "create_fillet":
@@ -4526,13 +4748,13 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
 
     elif name == "create_revolve":
         try:
-            op_type = RevolveType[arguments.get("operationType", "NEW")]
+            revolve_op_type = RevolveType[arguments.get("operationType", "NEW")]
             revolve = RevolveBuilder(
                 name=arguments.get("name", "Revolve"),
                 sketch_feature_id=arguments["sketchFeatureId"],
                 axis=arguments.get("axis", "Y"),
                 angle=arguments.get("angle", 360.0),
-                operation_type=op_type,
+                operation_type=revolve_op_type,
             )
             feature_data = revolve.build()
             result = await partstudio_manager.add_feature(
@@ -4590,15 +4812,15 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
 
     elif name == "create_circular_pattern":
         try:
-            pattern = CircularPatternBuilder(
+            circular_pattern = CircularPatternBuilder(
                 name=arguments.get("name", "Circular pattern"),
                 count=arguments["count"],
             )
-            pattern.set_angle(arguments.get("angle", 360.0))
-            pattern.set_axis(arguments.get("axis", "Z"))
+            circular_pattern.set_angle(arguments.get("angle", 360.0))
+            circular_pattern.set_axis(arguments.get("axis", "Z"))
             for fid in arguments["featureIds"]:
-                pattern.add_feature(fid)
-            feature_data = pattern.build()
+                circular_pattern.add_feature(fid)
+            feature_data = circular_pattern.build()
             result = await partstudio_manager.add_feature(
                 arguments["documentId"],
                 arguments["workspaceId"],
@@ -4740,7 +4962,8 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
             return [
                 TextContent(
                     type="text",
-                    text=f"Found {len(edges)} circular edge(s):\n" + "\n".join(f"  • {e}" for e in edges),
+                    text=f"Found {len(edges)} circular edge(s):\n"
+                    + "\n".join(f"  • {e}" for e in edges),
                 )
             ]
         except httpx.HTTPStatusError as e:
@@ -4887,14 +5110,14 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
 
     elif name == "check_assembly_interference":
         try:
-            result = await check_assembly_interference(
+            interference_result = await check_assembly_interference(
                 assembly_manager=assembly_manager,
                 partstudio_manager=partstudio_manager,
                 document_id=arguments["documentId"],
                 workspace_id=arguments["workspaceId"],
                 element_id=arguments["elementId"],
             )
-            return [TextContent(type="text", text=format_interference_result(result))]
+            return [TextContent(type="text", text=format_interference_result(interference_result))]
         except httpx.HTTPStatusError as e:
             return [
                 TextContent(
@@ -5321,11 +5544,11 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
             if not macros:
                 return [TextContent(type="text", text="No saved macros found.")]
             lines = [f"**Saved Macros ({len(macros)})**\n"]
-            for macro in macros:
-                lines.append(f"- **{macro['name']}** — {macro['step_count']} steps")
-                if macro["description"]:
-                    lines.append(f"  {macro['description']}")
-                lines.append(f"  Created: {macro['created_at']}")
+            for macro_entry in macros:
+                lines.append(f"- **{macro_entry['name']}** — {macro_entry['step_count']} steps")
+                if macro_entry["description"]:
+                    lines.append(f"  {macro_entry['description']}")
+                lines.append(f"  Created: {macro_entry['created_at']}")
             return [TextContent(type="text", text="\n".join(lines))]
         except Exception as e:
             return [TextContent(type="text", text=f"Error listing macros: {str(e)}")]
@@ -5427,7 +5650,9 @@ async def _handle_tool_call(name: str, arguments: Any) -> list[TextContent]:
 
             lines = []
             if dry_run:
-                lines.append(f"[DRY RUN] Would delete {len(docs)} document(s) from folder '{project_id}':")
+                lines.append(
+                    f"[DRY RUN] Would delete {len(docs)} document(s) from folder '{project_id}':"
+                )
                 for doc in docs:
                     lines.append(f"  - {doc.name} (ID: {doc.id})")
                 if delete_project:
@@ -5577,6 +5802,23 @@ def create_sse_app():
 
     sse = SseServerTransport("/messages")
 
+    # CORS configuration
+    _cors_origins = os.getenv("OSA_CORS_ORIGINS", "*")
+    _cors_origins_list = [o.strip() for o in _cors_origins.split(",") if o.strip()]
+
+    def _cors_headers(origin: str | None = None) -> list[list[bytes]]:
+        allowed = (
+            origin
+            if origin and origin in _cors_origins_list
+            else (_cors_origins_list[0] if _cors_origins_list else "*")
+        )
+        return [
+            [b"access-control-allow-origin", allowed.encode()],
+            [b"access-control-allow-methods", b"GET, POST, DELETE, OPTIONS"],
+            [b"access-control-allow-headers", b"content-type, x-api-key, stripe-signature"],
+            [b"access-control-max-age", b"86400"],
+        ]
+
     async def _read_body(receive):
         body = b""
         while True:
@@ -5595,10 +5837,48 @@ def create_sse_app():
         path = scope["path"]
         method = scope["method"]
         headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        origin = headers.get("origin")
 
-        # ─── Health check ────────────────────────────────────────────────────
+        # Wrap send to inject CORS headers into every response
+        cors_hdrs = _cors_headers(origin)
+        original_send = send
+
+        async def send_with_cors(message):
+            if message.get("type") == "http.response.start":
+                existing = message.get("headers", [])
+                message["headers"] = existing + cors_hdrs
+            await original_send(message)
+
+        send = send_with_cors
+
+        # ─── CORS preflight ──────────────────────────────────────────────────
+        if method == "OPTIONS":
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 204,
+                    "headers": [],
+                }
+            )
+            await send({"type": "http.response.body", "body": b""})
+            return
+
+        # ─── Health check (liveness) ─────────────────────────────────────────
         if path == "/health" and method == "GET":
             await auth_module.send_json(send, 200, {"status": "ok", "version": "0.4.0"})
+            return
+
+        # ─── Readiness check (dependencies) ──────────────────────────────────
+        if path == "/ready" and method == "GET":
+            ready = {"status": "ready", "version": "0.4.0"}
+            try:
+                auth_module._init_db()
+                ready["database"] = "ok"
+            except Exception as db_exc:
+                ready["database"] = "error"
+                ready["status"] = "not_ready"
+                logger.warning(f"Readiness check DB error: {db_exc}")
+            await auth_module.send_json(send, 200 if ready["status"] == "ready" else 503, ready)
             return
 
         # ─── Billing: Checkout ───────────────────────────────────────────────
@@ -5664,11 +5944,13 @@ def create_sse_app():
                 await auth_module.send_json(send, 401, {"error": "Missing X-API-Key header."})
                 return
             html = render_dashboard(api_key)
-            await send({
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [[b"content-type", b"text/html"]],
-            })
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [[b"content-type", b"text/html"]],
+                }
+            )
             await send({"type": "http.response.body", "body": html.encode()})
             return
 
@@ -5682,14 +5964,17 @@ def create_sse_app():
         }
         if path in landing_routes:
             import pathlib
+
             landing_path = pathlib.Path(__file__).parent.parent / "landing" / landing_routes[path]
             if landing_path.exists():
                 html = landing_path.read_text()
-                await send({
-                    "type": "http.response.start",
-                    "status": 200,
-                    "headers": [[b"content-type", b"text/html"]],
-                })
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 200,
+                        "headers": [[b"content-type", b"text/html"]],
+                    }
+                )
                 await send({"type": "http.response.body", "body": html.encode()})
             else:
                 await auth_module.send_json(send, 404, {"error": f"Page not found: {path}"})
@@ -5713,11 +5998,15 @@ def create_sse_app():
                 return
             try:
                 ws = workspaces_module.create_workspace(name, api_key)
-                await auth_module.send_json(send, 201, {
-                    "workspace_id": ws.workspace_id,
-                    "name": ws.name,
-                    "tier": ws.tier,
-                })
+                await auth_module.send_json(
+                    send,
+                    201,
+                    {
+                        "workspace_id": ws.workspace_id,
+                        "name": ws.name,
+                        "tier": ws.tier,
+                    },
+                )
             except PermissionError as exc:
                 await auth_module.send_json(send, 403, {"error": str(exc)})
             except Exception as exc:
@@ -5737,9 +6026,9 @@ def create_sse_app():
         # Workspace member routes: /v1/workspaces/{id}/members
         if path.startswith("/v1/workspaces/") and "/members" in path:
             parts = path.strip("/").split("/")
-            if len(parts) >= 4 and parts[2] == "workspaces":
+            if len(parts) >= 4 and parts[1] == "workspaces":
                 ws_id = parts[3]
-                member_key_id = parts[5] if len(parts) >= 6 else None
+                member_key_id = parts[4] if len(parts) >= 5 else None
                 api_key = auth_module.extract_api_key(scope)
                 if not api_key:
                     await auth_module.send_json(send, 401, {"error": "Missing X-API-Key header."})
@@ -5813,8 +6102,11 @@ def create_sse_app():
                 used = auth_module.get_usage_today(key_obj.key_id)
                 if used >= limit:
                     await auth_module.send_json(
-                        send, 429,
-                        {"error": f"Rate limit exceeded for tier '{effective_tier}': {used}/{limit} calls today."}
+                        send,
+                        429,
+                        {
+                            "error": f"Rate limit exceeded for tier '{effective_tier}': {used}/{limit} calls today."
+                        },
                     )
                     return
             else:
@@ -5850,8 +6142,33 @@ def create_sse_app():
     return app_logic
 
 
+def create_sse_app_with_lifespan():
+    """Create SSE ASGI application with lifespan support for graceful shutdown."""
+    app_logic = create_sse_app()
+
+    async def lifespan_app(scope, receive, send):
+        if scope["type"] == "lifespan":
+            while True:
+                message = await receive()
+                if message["type"] == "lifespan.startup":
+                    await send({"type": "lifespan.startup.complete"})
+                elif message["type"] == "lifespan.shutdown":
+                    logger.info("Shutting down Onshape MCP server...")
+                    try:
+                        await client.close()
+                        logger.info("Onshape client closed cleanly.")
+                    except Exception as exc:
+                        logger.warning(f"Error closing Onshape client: {exc}")
+                    await send({"type": "lifespan.shutdown.complete"})
+                    return
+        else:
+            await app_logic(scope, receive, send)
+
+    return lifespan_app
+
+
 # Create module-level SSE app for uvicorn reload
-sse_app = create_sse_app()
+sse_app = create_sse_app_with_lifespan()
 
 
 def main():
@@ -5870,21 +6187,23 @@ def main():
         # Check if reload is requested
         reload = "--reload" in sys.argv or os.getenv("MCP_RELOAD") == "true"
 
-        print(f"Starting Onshape MCP server in SSE mode on port {port}", file=sys.stderr)
+        # Use 0.0.0.0 for Docker; allow override via env
+        host = os.getenv("MCP_HOST", "0.0.0.0")
+        print(f"Starting Onshape MCP server in SSE mode on {host}:{port}", file=sys.stderr)
         if reload:
             print("Auto-reload enabled - server will restart on code changes", file=sys.stderr)
             # When using reload, we need to pass the module path string
             # and uvicorn will import and re-import on changes
             uvicorn.run(
                 "onshape_mcp.server:sse_app",
-                host="127.0.0.1",
+                host=host,
                 port=port,
                 reload=True,
                 reload_dirs=["./onshape_mcp"],
             )
         else:
             # Without reload, pass the app instance directly
-            uvicorn.run(sse_app, host="127.0.0.1", port=port)
+            uvicorn.run(sse_app, host=host, port=port)
     else:
         # Default to stdio
         asyncio.run(main_stdio())

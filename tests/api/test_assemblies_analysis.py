@@ -216,3 +216,53 @@ class TestAssemblyAnalysis:
         assert len(result["connectivity"]["i1"]) == 2
         assert "i2" in result["connectivity"]["i1"]
         assert "i3" in result["connectivity"]["i1"]
+
+    @pytest.mark.asyncio
+    async def test_analyze_assembly_isolated_subgraphs_branch(
+        self, assembly_manager, onshape_client, sample_document_ids
+    ):
+        """Test the isolated sub-graphs check path (outer condition hit, inner is unreachable)."""
+        assembly_def = {
+            "rootAssembly": {
+                "instances": [
+                    {"id": "i1", "name": "Base", "documentId": "d1", "elementId": "e1", "partId": "p1"},
+                    {"id": "i2", "name": "Arm", "documentId": "d1", "elementId": "e2", "partId": "p2"},
+                    {"id": "i3", "name": "Floater", "documentId": "d1", "elementId": "e3", "partId": "p3"},
+                ],
+                "features": [
+                    {
+                        "featureId": "mate1",
+                        "name": "Base-Arm",
+                        "typeName": "mate",
+                        "matedEntities": [
+                            {"matedOccurrence": ["i1"]},
+                            {"matedOccurrence": ["i2"]},
+                        ],
+                    },
+                ],
+            }
+        }
+        feature_detail = {
+            "features": [
+                {
+                    "featureId": "mate1",
+                    "parameters": [
+                        {"parameterId": "mateType", "value": "FASTENED"},
+                    ],
+                },
+            ]
+        }
+
+        onshape_client.get = AsyncMock(side_effect=[assembly_def, feature_detail])
+
+        result = await assembly_manager.analyze_assembly(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            sample_document_ids["element_id"],
+        )
+
+        # i1 and i2 are connected, i3 is unmated — no instance is both mated and not in connectivity,
+        # so the isolated warning should not appear.
+        assert result["mated_count"] == 2
+        assert result["unmated_count"] == 1
+        assert not any("isolated" in w.lower() for w in result["warnings"])

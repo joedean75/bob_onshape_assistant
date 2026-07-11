@@ -269,6 +269,28 @@ class TestDocumentManager:
         assert params["limit"] == 10
 
     @pytest.mark.asyncio
+    async def test_search_documents_with_dict_thumbnail(self, document_manager, onshape_client):
+        """Test search_documents extracts dict thumbnail."""
+        search_response = {
+            "items": [
+                {
+                    "id": "doc1",
+                    "name": "CAD Project",
+                    "resourceType": "document",
+                    "createdAt": "2024-01-01T00:00:00Z",
+                    "modifiedAt": "2024-01-02T00:00:00Z",
+                    "owner": {"id": "user1"},
+                    "thumbnail": {"href": "https://example.com/thumb.png"},
+                }
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=search_response)
+
+        documents = await document_manager.search_documents(query="CAD")
+
+        assert documents[0].thumbnail == "https://example.com/thumb.png"
+
+    @pytest.mark.asyncio
     async def test_search_documents_filters_non_documents(self, document_manager, onshape_client):
         """Test that search only returns document resources."""
         search_response = {
@@ -463,6 +485,24 @@ class TestDocumentManager:
         assert "description" not in call_args[1]["data"]
 
     @pytest.mark.asyncio
+    async def test_create_document_with_dict_thumbnail(self, document_manager, onshape_client):
+        """Test create_document extracts dict thumbnail."""
+        create_response = {
+            "id": "new_doc_123",
+            "name": "New Document",
+            "createdAt": "2024-01-01T00:00:00Z",
+            "modifiedAt": "2024-01-01T00:00:00Z",
+            "owner": {"id": "user1", "name": "Test User"},
+            "public": False,
+            "thumbnail": {"href": "https://example.com/thumb.png"},
+        }
+        onshape_client.post = AsyncMock(return_value=create_response)
+
+        doc = await document_manager.create_document(name="New Document")
+
+        assert doc.thumbnail == "https://example.com/thumb.png"
+
+    @pytest.mark.asyncio
     async def test_create_document_with_all_params(self, document_manager, onshape_client):
         """Test creating a document with description and is_public."""
         create_response = {
@@ -560,6 +600,173 @@ class TestDocumentManager:
         assert call_data["name"] == "Release 1.0"
         assert call_data["description"] == "Production ready"
         assert call_data["workspaceId"] == sample_document_ids["workspace_id"]
+
+    @pytest.mark.asyncio
+    async def test_create_version_without_description(self, document_manager, onshape_client, sample_document_ids):
+        """Test creating a version without description."""
+        response = {"id": "v4", "name": "Quick Save"}
+        onshape_client.post = AsyncMock(return_value=response)
+
+        result = await document_manager.create_version(
+            sample_document_ids["document_id"],
+            sample_document_ids["workspace_id"],
+            "Quick Save",
+        )
+
+        assert result["id"] == "v4"
+        call_data = onshape_client.post.call_args[1]["data"]
+        assert "description" not in call_data
+
+    @pytest.mark.asyncio
+    async def test_list_documents_with_string_thumbnail(self, document_manager, onshape_client):
+        """Test that string thumbnail is handled gracefully."""
+        response = {
+            "items": [
+                {
+                    "id": "doc1",
+                    "name": "Doc",
+                    "createdAt": "2024-01-01T00:00:00Z",
+                    "modifiedAt": "2024-01-02T00:00:00Z",
+                    "owner": {"id": "user1"},
+                    "thumbnail": "not_a_dict",
+                }
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=response)
+
+        documents = await document_manager.list_documents()
+
+        assert len(documents) == 1
+        assert documents[0].thumbnail is None
+
+    @pytest.mark.asyncio
+    async def test_list_documents_with_dict_thumbnail(self, document_manager, onshape_client):
+        """Test that dict thumbnail with href is extracted."""
+        response = {
+            "items": [
+                {
+                    "id": "doc1",
+                    "name": "Doc",
+                    "createdAt": "2024-01-01T00:00:00Z",
+                    "modifiedAt": "2024-01-02T00:00:00Z",
+                    "owner": {"id": "user1"},
+                    "thumbnail": {"href": "https://example.com/thumb.png"},
+                }
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=response)
+
+        documents = await document_manager.list_documents()
+
+        assert len(documents) == 1
+        assert documents[0].thumbnail == "https://example.com/thumb.png"
+
+    @pytest.mark.asyncio
+    async def test_get_document_with_string_thumbnail(self, document_manager, onshape_client):
+        """Test get_document handles non-dict thumbnail."""
+        response = {
+            "id": "doc1",
+            "name": "Doc",
+            "createdAt": "2024-01-01T00:00:00Z",
+            "modifiedAt": "2024-01-02T00:00:00Z",
+            "owner": {"id": "user1"},
+            "thumbnail": 12345,
+        }
+        onshape_client.get = AsyncMock(return_value=response)
+
+        doc = await document_manager.get_document("doc1")
+
+        assert doc.thumbnail is None
+
+    @pytest.mark.asyncio
+    async def test_get_document_with_dict_thumbnail(self, document_manager, onshape_client):
+        """Test get_document extracts href from dict thumbnail."""
+        response = {
+            "id": "doc1",
+            "name": "Doc",
+            "createdAt": "2024-01-01T00:00:00Z",
+            "modifiedAt": "2024-01-02T00:00:00Z",
+            "owner": {"id": "user1"},
+            "thumbnail": {"href": "https://example.com/thumb.png"},
+        }
+        onshape_client.get = AsyncMock(return_value=response)
+
+        doc = await document_manager.get_document("doc1")
+
+        assert doc.thumbnail == "https://example.com/thumb.png"
+
+    @pytest.mark.asyncio
+    async def test_list_drawings(self, document_manager, onshape_client):
+        """Test list_drawings delegates to get_elements with DRAWING filter."""
+        elements_response = [
+            {"id": "elem1", "name": "Drawing1", "type": "DRAWING"},
+            {"id": "elem2", "name": "PS1", "type": "PARTSTUDIO"},
+        ]
+        onshape_client.get = AsyncMock(return_value=elements_response)
+
+        result = await document_manager.list_drawings("doc123", "ws456")
+
+        assert len(result) == 1
+        assert result[0].name == "Drawing1"
+        call_args = onshape_client.get.call_args
+        assert "elements" in call_args[0][0]
+
+    @pytest.mark.asyncio
+    async def test_get_drawing_views(self, document_manager, onshape_client):
+        """Test getting drawing views."""
+        views_data = {"views": [{"name": "Front", "viewType": "FRONT"}]}
+        onshape_client.get = AsyncMock(return_value=views_data)
+
+        result = await document_manager.get_drawing_views("doc123", "ws456", "elem789")
+
+        assert result == views_data
+        call_args = onshape_client.get.call_args
+        assert "/drawings/" in call_args[0][0]
+        assert "/views" in call_args[0][0]
+
+    @pytest.mark.asyncio
+    async def test_list_documents_in_project_with_invalid_item(self, document_manager, onshape_client):
+        """Test that invalid items in project are skipped gracefully."""
+        response = {
+            "items": [
+                {
+                    "id": "doc1",
+                    "name": "Valid",
+                    "createdAt": "2024-01-01T00:00:00Z",
+                    "modifiedAt": "2024-01-02T00:00:00Z",
+                    "owner": {"id": "user1"},
+                },
+                {"id": "bad"},  # Missing required fields
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=response)
+
+        result = await document_manager.list_documents_in_project("proj123")
+
+        assert len(result) == 1
+        assert result[0].name == "Valid"
+
+    @pytest.mark.asyncio
+    async def test_list_documents_in_project_with_dict_thumbnail(self, document_manager, onshape_client):
+        """Test list_documents_in_project extracts dict thumbnail."""
+        response = {
+            "items": [
+                {
+                    "id": "doc1",
+                    "name": "Doc",
+                    "createdAt": "2024-01-01T00:00:00Z",
+                    "modifiedAt": "2024-01-02T00:00:00Z",
+                    "owner": {"id": "user1"},
+                    "thumbnail": {"href": "https://example.com/thumb.png"},
+                }
+            ]
+        }
+        onshape_client.get = AsyncMock(return_value=response)
+
+        result = await document_manager.list_documents_in_project("proj123")
+
+        assert len(result) == 1
+        assert result[0].thumbnail == "https://example.com/thumb.png"
 
 
 class TestProjectManagement:

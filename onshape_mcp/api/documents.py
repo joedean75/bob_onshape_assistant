@@ -94,10 +94,10 @@ class DocumentManager:
                     thumbnail_url = thumbnail_data.get("href")
 
                 doc = DocumentInfo(
-                    id=doc_data.get("id"),
-                    name=doc_data.get("name"),
-                    createdAt=doc_data.get("createdAt"),
-                    modifiedAt=doc_data.get("modifiedAt"),
+                    id=doc_data.get("id", ""),
+                    name=doc_data.get("name", ""),
+                    createdAt=doc_data.get("createdAt", ""),
+                    modifiedAt=doc_data.get("modifiedAt", ""),
                     ownerId=doc_data.get("owner", {}).get("id", ""),
                     ownerName=doc_data.get("owner", {}).get("name"),
                     public=doc_data.get("public", False),
@@ -132,10 +132,10 @@ class DocumentManager:
             thumbnail_url = thumbnail_data.get("href")
 
         return DocumentInfo(
-            id=response.get("id"),
-            name=response.get("name"),
-            createdAt=response.get("createdAt"),
-            modifiedAt=response.get("modifiedAt"),
+            id=response.get("id", ""),
+            name=response.get("name", ""),
+            createdAt=response.get("createdAt", ""),
+            modifiedAt=response.get("modifiedAt", ""),
             ownerId=response.get("owner", {}).get("id", ""),
             ownerName=response.get("owner", {}).get("name"),
             public=response.get("public", False),
@@ -195,12 +195,13 @@ class DocumentManager:
             List of workspace information
         """
         response = await self.client.get(f"/api/v6/documents/d/{document_id}/workspaces")
+        response_list: list[dict[str, Any]] = response  # type: ignore[assignment]
 
         workspaces = []
-        for ws_data in response:
+        for ws_data in response_list:
             workspace = WorkspaceInfo(
-                id=ws_data.get("id"),
-                name=ws_data.get("name"),
+                id=ws_data.get("id", ""),
+                name=ws_data.get("name", ""),
                 isMain=ws_data.get("isMain", False),
                 createdAt=ws_data.get("createdAt"),
                 modifiedAt=ws_data.get("modifiedAt"),
@@ -225,9 +226,10 @@ class DocumentManager:
         response = await self.client.get(
             f"/api/v6/documents/d/{document_id}/w/{workspace_id}/elements"
         )
+        response_list: list[dict[str, Any]] = response  # type: ignore[assignment]
 
         elements = []
-        for elem_data in response:
+        for elem_data in response_list:
             elem_type = elem_data.get("type", "")
 
             # Filter by type if specified (case-insensitive, handle both "PARTSTUDIO" and "Part Studio")
@@ -239,8 +241,8 @@ class DocumentManager:
                     continue
 
             element = ElementInfo(
-                id=elem_data.get("id"),
-                name=elem_data.get("name"),
+                id=elem_data.get("id", ""),
+                name=elem_data.get("name", ""),
                 elementType=elem_data.get("type", "UNKNOWN"),
                 dataType=elem_data.get("dataType"),
                 thumbnail=elem_data.get("thumbnail"),
@@ -297,10 +299,10 @@ class DocumentManager:
             thumbnail_url = thumbnail_data.get("href")
 
         return DocumentInfo(
-            id=response.get("id"),
-            name=response.get("name"),
-            createdAt=response.get("createdAt"),
-            modifiedAt=response.get("modifiedAt"),
+            id=response.get("id", ""),
+            name=response.get("name", ""),
+            createdAt=response.get("createdAt", ""),
+            modifiedAt=response.get("modifiedAt", ""),
             ownerId=response.get("owner", {}).get("id", ""),
             ownerName=response.get("owner", {}).get("name"),
             public=response.get("public", False),
