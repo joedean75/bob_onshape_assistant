@@ -1,7 +1,7 @@
 [project]
 name = "onshape-ai-agent"
 version = "0.4.0"
-description = "Provider-agnostic AI agent for Onshape with Adam-grade feature-tree editing via MCP"
+description = "Provider-agnostic AI agent for Onshape with production-grade feature-tree editing via MCP"
 authors = [
     {name = "onshape-ai-agent", email = "agent@example.com"}
 ]

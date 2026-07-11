@@ -1,10 +1,10 @@
-# Onshape AI Agent — Adam-Grade Feature-Tree Editing via MCP
+# Onshape AI Agent — Production-Grade Feature-Tree Editing via MCP
 
-An open-source, provider-agnostic AI agent for [Onshape](https://www.onshape.com/) that matches or exceeds **Adam**'s feature-tree editing capabilities through the **Model Context Protocol (MCP)**. Use it with Claude Desktop, Cursor, Gemini CLI, Windsurf, or any other MCP-compatible client — no vendor lock-in.
+An open-source, provider-agnostic AI agent for [Onshape](https://www.onshape.com/) that delivers production-grade feature-tree editing through the **Model Context Protocol (MCP)**. Use it with Claude Desktop, Cursor, Gemini CLI, Windsurf, or any other MCP-compatible client — no vendor lock-in.
 
 ## What It Does
 
-This MCP server exposes Adam-grade CAD manipulation primitives that let any LLM:
+This MCP server exposes production-grade CAD manipulation primitives that let any LLM:
 
 - **Inspect** feature trees, part metadata, sketch contents, and geometry
 - **Edit** features by renaming, suppressing, reordering, or updating parameters
@@ -29,7 +29,7 @@ All changes are **parametric** — they live in the feature tree, not as black-b
 ┌─────────────────────────────────────────────────────────────┐
 │              Onshape AI Agent — MCP Server                  │
 │  ┌──────────────┐ ┌──────────────┐ ┌─────────────────────┐  │
-│  │  Core Tools  │ │ Adam-Style   │ │ FeatureScript       │  │
+│  │  Core Tools  │ │ Advanced     │ │ FeatureScript       │  │
 │  │  (45+ tools) │ │  Workflows   │ │  Generation/Exec    │  │
 │  └──────────────┘ └──────────────┘ └─────────────────────┘  │
 └─────────────────────────────────────────────────────────────┘
@@ -158,7 +158,7 @@ Add to your Cursor MCP settings (`~/.cursor/mcp.json`):
 | `create_document` | Create a new Onshape document |
 | `create_part_studio` | Create a new Part Studio |
 
-### Feature Tree Introspection (Adam-Grade)
+### Feature Tree Introspection
 | Tool | Description |
 |------|-------------|
 | `get_feature_tree` | Structured feature tree with names, types, IDs, suppression state |
@@ -172,7 +172,7 @@ Add to your Cursor MCP settings (`~/.cursor/mcp.json`):
 | `find_circular_edges` | Find circular edges filtered by radius |
 | `find_edges_by_feature` | Find edges created by a specific feature |
 
-### Feature Tree Modification (Adam-Grade)
+### Feature Tree Modification
 | Tool | Description |
 |------|-------------|
 | `rename_feature` | Rename a feature to a descriptive name |
@@ -192,7 +192,7 @@ Add to your Cursor MCP settings (`~/.cursor/mcp.json`):
 | `execute_featurescript` | Execute custom FeatureScript by creating a Feature Studio |
 | `get_bounding_box` | Get the tight bounding box of all parts |
 
-### Workflow Automation (Adam-Grade)
+### Workflow Automation
 | Tool | Description |
 |------|-------------|
 | `cleanup_feature_tree` | Auto-rename generic features, suppress broken ones |
@@ -369,7 +369,7 @@ ruff check .
 
 - [x] MCP server installs with `pip install -e .`
 - [x] Works out-of-the-box with Claude Desktop, Cursor, and Gemini CLI
-- [x] Can replicate Adam's demo prompts
+- [x] Can replicate common CAD automation demo prompts
 - [x] All changes are parametric (live in the feature tree)
 - [x] Open-source license (MIT)
 - [x] Hosted SaaS with Stripe billing (Pro / Team / Enterprise)
